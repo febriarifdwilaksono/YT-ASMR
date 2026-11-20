@@ -51,6 +51,7 @@ Lalu buka `.env` (`nano .env`) dan isi minimal:
 |---|---|
 | `DOMAIN`, `APP_URL` | `studio.domainlu.com` dan `https://studio.domainlu.com` |
 | `AUTH_SECRET` | hasil `openssl rand -hex 32` |
+| `SECRETS_KEY` | hasil `openssl rand -hex 32` (yang berbeda). Mengenkripsi semua API key dan token Google di database. **Simpan salinannya di password manager**: kalau hilang, semua key harus dimasukkan ulang |
 | `POSTGRES_PASSWORD` | hasil `openssl rand -hex 24` |
 | `SEED_EMAIL`, `SEED_PASSWORD` | akun Owner pertama lu (password kuat, 10+ karakter) |
 | `SMTP_URL`, `EMAIL_FROM` | untuk undangan, reset password, notifikasi (Gmail App Password / Resend) |
@@ -146,6 +147,8 @@ Skema database diperbarui otomatis saat start (perubahannya idempotent). Buat ba
 ## 11. Checklist keamanan
 
 - [ ] `.env` tidak pernah di-commit ke git (sudah di `.gitignore`).
+- [ ] `SECRETS_KEY` disimpan di password manager, terpisah dari backup database (backup tanpa key = API key tidak bisa dibaca; itu memang tujuannya).
+- [ ] Ganti `SECRETS_KEY` (rotasi): pindahkan nilai lama ke `SECRETS_KEY_PREVIOUS`, isi `SECRETS_KEY` baru, restart sekali, lalu hapus `SECRETS_KEY_PREVIOUS`.
 - [ ] Password Owner diganti setelah login pertama (Settings → Team → Your account).
 - [ ] `DISABLE_SIGNUP=1` kalau AuraFlow hanya untuk tim lu sendiri.
 - [ ] Port 5432 (Postgres) tidak dibuka ke internet.
@@ -161,3 +164,4 @@ Skema database diperbarui otomatis saat start (perubahannya idempotent). Buat ba
 | `ffmpeg lacks the 'gradients' filter` | Pakai image resmi (Debian 13, ffmpeg 7); jangan ganti base image ke Debian 12 |
 | Render 4K gagal / container restart | Memori kurang: naikkan `APP_MEMORY_LIMIT` atau turunkan `MAX_PARALLEL_JOBS` |
 | kie.ai `402` | Kredit kie.ai habis; isi ulang di dashboard kie.ai |
+| Log: `could not decrypt a stored secret` | `SECRETS_KEY` salah atau hilang. Pasang key yang benar; tidak ada data yang dihapus selama itu |

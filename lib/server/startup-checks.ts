@@ -12,6 +12,7 @@ export function startupChecks() {
   if (!e.SEED_PASSWORD || e.SEED_PASSWORD === "demo1234" || e.SEED_PASSWORD.length < 10) errors.push("SEED_PASSWORD must be a strong password (10+ characters, not the demo one). It is the first Owner's password.");
   if (!e.SEED_EMAIL || e.SEED_EMAIL.endsWith("@auraflow.local")) errors.push("SEED_EMAIL must be your real email (first Owner account, password resets go there).");
   if (!e.APP_URL?.startsWith("https://")) errors.push("APP_URL must be your public https:// address (used in emails, Google OAuth and Stripe redirects).");
+  if (!e.SECRETS_KEY) warnings.push("SECRETS_KEY not set: stored API keys/tokens are encrypted with a key derived from AUTH_SECRET, so changing AUTH_SECRET would make them unreadable. Set SECRETS_KEY (openssl rand -hex 32).");
   if (!e.DATABASE_URL) warnings.push("DATABASE_URL not set: using the local JSON file. Fine for one server, use Postgres in production.");
   if (!e.SMTP_URL) warnings.push("SMTP_URL not set: invites, password resets and email alerts will not be emailed.");
   if (e.BILLING_ENABLED === "1" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRET)) errors.push("BILLING_ENABLED=1 needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.");
