@@ -36,7 +36,7 @@ export default function Privacy() {
 
       <h2>5. Retention</h2>
       <ul>
-        <li>Account and workspace data: while your account is active, and deleted within 30 days after you ask us to delete it (backups roll over within 14 days after that).</li>
+        <li>Account and workspace data: while your account is active. You can delete your account yourself at any time in Settings → Team → Your data; deletion is immediate (workspaces where you are the only member are deleted with their videos), and database backups that still contain it roll over within 14 days.</li>
         <li>Rendered videos in storage: kept until you delete them or your workspace is deleted; operators may also apply automatic expiry.</li>
         <li>Billing records: as long as tax law requires.</li>
       </ul>
@@ -45,7 +45,7 @@ export default function Privacy() {
       <p>Connections use HTTPS, passwords are hashed with scrypt, sessions are signed, and access is limited by workspace roles. No system is perfectly secure; if we learn of a breach affecting your data we will notify you as required by law.</p>
 
       <h2>7. Your rights</h2>
-      <p>Depending on where you live (for example under the GDPR or Indonesia&apos;s Personal Data Protection Law), you may have the right to access, correct, export or delete your data, object to or restrict processing, and complain to a data protection authority. Email <a href={`mailto:${l.email}`}>{l.email}</a> and we will respond within 30 days.</p>
+      <p>Depending on where you live (for example under the GDPR or Indonesia&apos;s Personal Data Protection Law), you may have the right to access, correct, export or delete your data, object to or restrict processing, and complain to a data protection authority. You can export your data (JSON) and delete your account yourself in Settings → Team → Your data. For anything else, email <a href={`mailto:${l.email}`}>{l.email}</a> and we will respond within 30 days.</p>
 
       <h2>8. Children</h2>
       <p>The Service is not intended for anyone under 18, and we do not knowingly collect their data.</p>

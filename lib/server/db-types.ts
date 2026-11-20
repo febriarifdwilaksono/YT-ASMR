@@ -87,6 +87,10 @@ export interface Store {
   /** Atomic shallow merge; keys set to undefined are removed. */
   updateChannel(id: string, patch: Partial<Channel>): Promise<WsChannel | undefined>;
   deleteChannel(id: string): Promise<void>;
+  /** Removes the workspace and everything in it (channels, jobs, settings, notifications, billing, invites). */
+  deleteWorkspace(id: string): Promise<void>;
+  /** Removes the user, their memberships and their one-time tokens. */
+  deleteUser(id: string): Promise<void>;
   jobs(ws: string, limit?: number): Promise<Job[]>;
   job(id: string): Promise<Job | undefined>;
   addJob(j: Job): Promise<Job>;

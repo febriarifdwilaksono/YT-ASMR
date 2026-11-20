@@ -85,6 +85,12 @@ export const pgStore: Store = {
     const [r] = await q<{ data: WsChannel }>(`UPDATE channels SET data = (data || $2::jsonb) - $3::text[] WHERE id = $1 RETURNING data`, [id, set, unset]);
     return r?.data;
   },
+  async deleteWorkspace(id) { await q(`DELETE FROM workspaces WHERE id = $1`, [id]); }, // FK cascades remove everything inside
+  async deleteUser(id) {
+    const [u] = await q<{ email: string }>(`SELECT email FROM users WHERE id = $1`, [id]);
+    if (u) await q(`DELETE FROM auth_tokens WHERE kind = 'reset' AND email = $1`, [u.email]);
+    await q(`DELETE FROM users WHERE id = $1`, [id]); // memberships cascade
+  },
   async deleteChannel(id) { await q(`DELETE FROM channels WHERE id = $1`, [id]); },
   async jobs(ws, limit = 200) { return (await q<{ data: Job }>(`SELECT data FROM jobs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2`, [ws, limit])).map((r) => r.data); },
   async job(id) { const [r] = await q<{ data: Job }>(`SELECT data FROM jobs WHERE id = $1`, [id]); return r?.data; },

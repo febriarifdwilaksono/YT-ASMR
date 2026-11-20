@@ -252,6 +252,7 @@ function Team({ isOwner }: { isOwner: boolean }) {
         </div>
       </Card>
       <ChangePassword />
+      <DangerZone />
     </div>
   );
 }
@@ -401,5 +402,51 @@ function StorageStatus() {
       </div>
       <Badge tone={h.ok ? "green" : "rose"}>{h.ok ? "Reachable" : "Unreachable"}</Badge>
     </div>
+  );
+}
+
+function DangerZone() {
+  type Plan = { deleteWorkspaces: { id: string; name: string; channels: number; jobs: number }[]; leaveWorkspaces: { id: string; name: string; role: string }[]; blockers: string[] };
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const [open, setOpen] = useState(false);
+  const [pw, setPw] = useState(""); const [confirmText, setConfirmText] = useState("");
+  const [err, setErr] = useState(""); const [busy, setBusy] = useState(false);
+  const review = async () => { setErr(""); setOpen(true); try { setPlan(await api<Plan>("/api/account")); } catch (e) { setErr((e as Error).message); } };
+  const del = async () => {
+    setBusy(true); setErr("");
+    const r = await fetch("/api/account", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw, confirm: confirmText }) });
+    const d = await r.json().catch(() => ({}));
+    if (r.ok) { window.location.href = "/"; return; }
+    setErr(d.blockers ? d.blockers.join(" ") : d.error || "Failed"); setBusy(false);
+  };
+  return (
+    <Card>
+      <CardHead title="Your data" sub="Download everything AuraFlow stores about you, or delete your account" />
+      <div className="flex flex-wrap gap-3 p-5">
+        <a href="/api/account?export=1" className="rounded-xl border border-white/10 px-4 py-2 text-sm text-white/80 hover:bg-white/5">Export my data (JSON)</a>
+        {!open && <button onClick={review} className="rounded-xl border border-rose-500/30 px-4 py-2 text-sm text-rose-300 hover:bg-rose-500/10">Delete my account…</button>}
+      </div>
+      {open && (
+        <div className="mx-5 mb-5 space-y-3 rounded-xl border border-rose-500/30 bg-rose-500/[.05] p-4 text-sm">
+          {!plan && !err && <Loader2 className="h-4 w-4 animate-spin text-white/40" />}
+          {plan && <>
+            <p className="font-medium text-rose-200">This permanently deletes your account. It cannot be undone.</p>
+            {plan.deleteWorkspaces.length > 0 && <div><p className="text-white/70">Deleted with everything in them (channels, videos, settings, connected YouTube tokens):</p><ul className="mt-1 space-y-0.5 text-white/60">{plan.deleteWorkspaces.map((w) => <li key={w.id}>• {w.name} ({w.channels} channels, {w.jobs} videos)</li>)}</ul></div>}
+            {plan.leaveWorkspaces.length > 0 && <div><p className="text-white/70">You will leave (they keep running for the other members):</p><ul className="mt-1 space-y-0.5 text-white/60">{plan.leaveWorkspaces.map((w) => <li key={w.id}>• {w.name} ({w.role})</li>)}</ul></div>}
+            {plan.blockers.length > 0 ? (
+              <div className="rounded-lg bg-amber-500/10 p-3 text-amber-200"><p className="font-medium">Before you can delete:</p><ul className="mt-1 space-y-1">{plan.blockers.map((b) => <li key={b}>• {b}</li>)}</ul></div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+                <input type="password" autoComplete="current-password" placeholder="Your password" value={pw} onChange={(e) => setPw(e.target.value)} className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 outline-none" />
+                <input placeholder='Type DELETE' value={confirmText} onChange={(e) => setConfirmText(e.target.value)} className="rounded-lg border border-white/10 bg-black/20 px-3 py-2 font-mono outline-none" />
+                <button disabled={busy || confirmText !== "DELETE" || !pw} onClick={del} className="flex items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 py-2 font-medium text-white disabled:opacity-40">{busy && <Loader2 className="h-4 w-4 animate-spin" />}Delete forever</button>
+              </div>
+            )}
+          </>}
+          {err && <p className="text-rose-300">{err}</p>}
+          <button onClick={() => { setOpen(false); setPw(""); setConfirmText(""); setErr(""); }} className="text-xs text-white/50 hover:text-white">Cancel</button>
+        </div>
+      )}
+    </Card>
   );
 }

@@ -60,6 +60,24 @@ export const jsonStore: Store = {
   async channel(id) { return load().channels.find((c) => c.id === id); },
   async addChannel(c) { load().channels.push(c); save(); return c; },
   async updateChannel(id, patch) { const c = load().channels.find((x) => x.id === id); if (c) { clean(Object.assign(c, patch)); save(); } return c; },
+  async deleteWorkspace(id) {
+    const d = load();
+    d.workspaces = d.workspaces.filter((w) => w.id !== id);
+    d.memberships = d.memberships.filter((m) => m.workspaceId !== id);
+    d.channels = d.channels.filter((c) => c.workspaceId !== id);
+    d.jobs = d.jobs.filter((j) => j.workspaceId !== id);
+    d.notifications = d.notifications.filter((n) => n.workspaceId !== id);
+    d.tokens = d.tokens.filter((t) => t.workspaceId !== id);
+    delete d.settings[id]; delete d.billing[id];
+    save();
+  },
+  async deleteUser(id) {
+    const d = load(); const u = d.users.find((x) => x.id === id);
+    d.users = d.users.filter((x) => x.id !== id);
+    d.memberships = d.memberships.filter((m) => m.userId !== id);
+    if (u) d.tokens = d.tokens.filter((t) => t.email !== u.email || t.kind === "invite");
+    save();
+  },
   async deleteChannel(id) { const d = load(); d.channels = d.channels.filter((c) => c.id !== id); save(); },
   async jobs(ws, limit = 200) { return load().jobs.filter((j) => j.workspaceId === ws).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit); },
   async job(id) { return load().jobs.find((j) => j.id === id); },
