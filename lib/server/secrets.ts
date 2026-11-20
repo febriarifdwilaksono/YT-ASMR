@@ -68,7 +68,7 @@ export function needsRewrite(v: unknown) {
 }
 
 /* ---------- which Settings fields are secret ---------- */
-const TOP = ["geminiKey", "openaiKey", "falKey", "elevenKey", "kieKey", "anthropicKey", "googleClientSecret"] as const;
+const TOP = ["geminiKey", "openaiKey", "falKey", "elevenKey", "kieKey", "anthropicKey", "metaKey", "googleClientSecret"] as const;
 
 /** Apply `fn` to every secret field in a (partial) Settings object, returning a new object. */
 export function mapSecrets(s: Partial<Settings>, fn: (v: string | undefined) => string | undefined): Partial<Settings> {

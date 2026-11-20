@@ -25,3 +25,12 @@ describe("kie.ai catalog", () => {
     expect(estimateVideoCost({ sound: "eleven-sfx-v2" }, 4, 2).complete).toBe(false);
   });
 });
+
+describe("Meta Muse Image in the catalog", () => {
+  it("costs $0.01 per image, is served by Meta, and doesn't displace the cheapest budget model", () => {
+    const m = modelByKey("muse-image")!;
+    expect(m.provider).toBe("meta");
+    expect(unitCostUsd(m)).toBeCloseTo(0.01);
+    expect(tierPicks("image").find((t) => t.tier === "budget")!.cheapest).toBe("z-image");
+  });
+});

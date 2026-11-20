@@ -365,6 +365,7 @@ export function Settings({ channels, channel, role, initialTab, autoPlan }: { ch
           </div>
           <div className="grid gap-6 p-5 lg:grid-cols-2">
             <KeyRow label="Claude · Anthropic (recommended for text)" hint="AI Director, weekly brief, title variants. Pick model + effort in the AI Models tab." field="anthropicKey" service="claude" settings={st} onSaved={setSt} />
+            <KeyRow label="Meta Model API (Muse Spark & Muse Image)" hint="Text alternative to Claude, and Muse Image ($0.01) for keyframes. Choose in the AI Models tab." field="metaKey" service="meta" settings={st} onSaved={setSt} />
             <KeyRow label="kie.ai (recommended)" hint="One key for images, image-to-video, sound & music. Pick models in the AI Models tab." field="kieKey" service="kie" settings={st} onSaved={setSt} />
             <KeyRow label="Fallback: Gemini" hint="Used for text when no Claude key, or if Claude fails" field="geminiKey" service="llm" settings={st} onSaved={setSt} />
             <KeyRow label="Fallback: OpenAI" hint="Used if neither Claude nor Gemini is available" field="openaiKey" service="llm" settings={st} onSaved={setSt} />

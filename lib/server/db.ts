@@ -30,7 +30,7 @@ export async function migrateSecrets() {
     const secretsOnly: Partial<Settings> = {};
     let skipped = 0;
     const ok = (v: string | undefined) => { const d = decrypt(v); if (d === undefined) skipped++; return d; };
-    for (const k of ["geminiKey", "openaiKey", "falKey", "elevenKey", "kieKey", "anthropicKey", "googleClientSecret"] as const) {
+    for (const k of ["geminiKey", "openaiKey", "falKey", "elevenKey", "kieKey", "anthropicKey", "metaKey", "googleClientSecret"] as const) {
       if (stored[k]) { const d = ok(stored[k]); if (d !== undefined) secretsOnly[k] = d; }
     }
     if (stored.notify?.telegramToken) { const d = ok(stored.notify.telegramToken); if (d !== undefined) secretsOnly.notify = { ...stored.notify, telegramToken: d }; }

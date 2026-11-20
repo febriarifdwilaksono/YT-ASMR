@@ -1,7 +1,8 @@
 import type { Settings } from "./db";
 import { findNiche } from "@/lib/niches";
-import { claudeBlueprint } from "./claude";
-import { claudeTask } from "./llm";
+import { claudeBlueprint, BlueprintSchema } from "./claude";
+import { metaChat, META_TEXT_MODEL } from "./meta";
+import { claudeTask, primaryOrder } from "./llm";
 
 export interface Blueprint {
   project_metadata: { niche_category: string; target_duration_minutes: number; use_native_video_audio: boolean; mood_keywords: string[] };
@@ -59,16 +60,26 @@ export async function direct(opts: { niche: string; prompt: string; scenes: numb
   const sys = SYSTEM_PROMPT.replace("{SCENES}", String(opts.scenes)).replace("{LANGUAGE}", opts.language);
   const user = `[INPUT_NICHE]: ${opts.niche}\n[CONCEPT]: ${opts.prompt}\n[TARGET_DURATION_MINUTES]: ${opts.duration}\n[CHANNEL_BRAND_GUIDE]: ${opts.brand || "-"}`;
 
-  if (s.anthropicKey) {
-    const { model, effort } = claudeTask(s, "director");
-    try {
-      log(`director  → ${model} (Claude, effort ${effort})`);
-      const r = await claudeBlueprint(s.anthropicKey, model, effort, sys, user);
-      onCost?.(r.cost);
-      if (r.model !== model) log(`director  ⚠ Claude rerouted to ${r.model} (refusal fallback)`);
-      return validate(r.blueprint as Blueprint, opts.scenes, opts.duration);
-    } catch (e) {
-      log(`director  ⚠ Claude failed: ${(e as Error).message.slice(0, 140)}${s.geminiKey || s.openaiKey ? " → trying next provider" : ""}`);
+  for (const p of primaryOrder(s)) {
+    if (p === "claude" && s.anthropicKey) {
+      const { model, effort } = claudeTask(s, "director");
+      try {
+        log(`director  → ${model} (Claude, effort ${effort})`);
+        const r = await claudeBlueprint(s.anthropicKey, model, effort, sys, user);
+        onCost?.(r.cost);
+        if (r.model !== model) log(`director  ⚠ Claude rerouted to ${r.model} (refusal fallback)`);
+        return validate(r.blueprint as Blueprint, opts.scenes, opts.duration);
+      } catch (e) { log(`director  ⚠ Claude failed: ${(e as Error).message.slice(0, 140)} → trying next provider`); }
+    }
+    if (p === "meta" && s.metaKey) {
+      try {
+        log(`director  → ${META_TEXT_MODEL} (Meta)`);
+        const r = await metaChat(s.metaKey, [{ role: "system", content: sys + "\nReturn ONLY the JSON object, no markdown fences, no commentary." }, { role: "user", content: user }], 12000);
+        onCost?.(r.cost);
+        const json = r.text.replace(/^```(?:json)?\s*|\s*```$/g, "").trim();
+        const parsed = BlueprintSchema.parse(JSON.parse(json.slice(json.indexOf("{"), json.lastIndexOf("}") + 1))); // same schema as Claude's
+        return validate(parsed as Blueprint, opts.scenes, opts.duration);
+      } catch (e) { log(`director  ⚠ Meta failed: ${(e as Error).message.slice(0, 140)} → trying next provider`); }
     }
   }
   let raw: string | null = null;
@@ -91,7 +102,7 @@ export async function direct(opts: { niche: string; prompt: string; scenes: numb
   }
   if (raw) return validate(JSON.parse(raw.replace(/^```json|```$/g, "").trim()), opts.scenes, opts.duration);
 
-  log(s.anthropicKey || s.geminiKey || s.openaiKey ? "director  ⚠ no AI provider succeeded → offline template blueprint" : "director  ⚠ no LLM key → offline template blueprint");
+  log(s.anthropicKey || s.metaKey || s.geminiKey || s.openaiKey ? "director  ⚠ no AI provider succeeded → offline template blueprint" : "director  ⚠ no LLM key → offline template blueprint");
   return validate(mockBlueprint(opts), opts.scenes, opts.duration);
 }
 

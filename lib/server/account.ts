@@ -71,7 +71,7 @@ export async function exportData(user: User) {
       entry.billing = billing ? { plan: billing.plan, status: billing.status, currentPeriodEnd: billing.currentPeriodEnd } : null;
       entry.settings = {
         previewMode: settings.previewMode, llmModel: settings.llmModel, kieModels: settings.kieModels, claudeTasks: settings.claudeTasks,
-        configuredKeys: (["anthropicKey", "kieKey", "geminiKey", "openaiKey", "falKey", "elevenKey", "googleClientSecret"] as const).filter((k) => !!settings[k]),
+        configuredKeys: (["anthropicKey", "metaKey", "kieKey", "geminiKey", "openaiKey", "falKey", "elevenKey", "googleClientSecret"] as const).filter((k) => !!settings[k]),
         connectedYouTubeChannels: Object.entries(settings.youtube || {}).filter(([, y]) => y.refreshToken).map(([id, y]) => ({ channelId: id, title: y.title })),
         notifyEmails: settings.notify?.emails ?? [],
       };

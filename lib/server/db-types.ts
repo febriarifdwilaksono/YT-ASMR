@@ -17,6 +17,9 @@ export interface Settings {
   dismissedInsights?: string[];
   kieKey?: string;
   anthropicKey?: string;
+  metaKey?: string;
+  /** Which text provider is tried first (the others are fallbacks). */
+  textPrimary?: "claude" | "meta";
   claudeTasks?: Partial<Record<"director" | "brief" | "titles", { model: "claude-haiku-5-5" | "claude-sonnet-5-5" | "claude-opus-5-5"; effort: "low" | "medium" | "high" }>>;
   kieModels?: import("@/lib/kie-catalog").KieSelection;
   kiePrices?: Record<string, number>; // per-workspace price overrides in kie credits

@@ -20,7 +20,9 @@ export interface KieModel {
   name: string; modality: Modality; tier: Tier;
   priceCredits: number | null; unit: "image" | "clip" | "second" | "request" | "song";
   clipSeconds?: number;   // for per-clip video prices
-  priceSource: "kie" | "estimate";
+  priceSource: "kie" | "estimate" | "official";
+  /** Who serves the model: kie.ai (default) or Meta Model API. */
+  provider?: "kie" | "meta";
   idVerified: boolean;
   recommended?: boolean;  // AuraFlow's pick for this tier (quality for long-form ASMR, not just price)
   why: string;
@@ -34,6 +36,9 @@ export const KIE_MODELS: KieModel[] = [
   { key: "z-image", id: "z-image", name: "Z-Image (Tongyi)", modality: "image", tier: "budget", priceCredits: 0.8, unit: "image", priceSource: "kie", idVerified: true, recommended: true,
     why: "Cheapest image model on kie (~$0.004). Good enough for preview runs and drafts; supports 16:9.",
     input: (o) => ({ prompt: o.prompt.slice(0, 1000), aspect_ratio: ar(o.aspect) }) },
+  { key: "muse-image", id: "muse-image-1.0", name: "Meta Muse Image", modality: "image", tier: "budget", priceCredits: 2, unit: "image", priceSource: "official", idVerified: true, provider: "meta",
+    why: "$0.01 per image (Meta's price), strong photoreal quality for the price. Needs a Meta key; output size isn't configurable (16:9 is requested in the prompt, the renderer crops). For image-to-video it needs S3/R2 storage unless Meta returns a URL.",
+    input: (o) => ({ prompt: o.prompt, aspect: o.aspect }) },
   { key: "seedream-5-5", id: "seedream/5-5-text-to-image", name: "Seedream 5.5 (2K)", modality: "image", tier: "balanced", priceCredits: 6.3, unit: "image", priceSource: "kie", idVerified: true, recommended: true,
     why: "Strong photoreal scenes at 2K for ~$0.03. Best value for cinematic 16:9 ASMR keyframes.",
     input: (o) => ({ prompt: o.prompt, aspect_ratio: ar(o.aspect), resolution: "2K" }) },

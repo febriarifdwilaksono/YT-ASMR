@@ -106,7 +106,7 @@ async function execute(job: Job) {
 
     // 2. Visuals
     cur = 1; step(cur, "running", 0);
-    const kie = s.kieKey ? kieMedia(s.kieKey, s.kieModels, s.kiePrices, log, (usd) => { job.cost += usd; }) : null;
+    const kie = s.kieKey ? kieMedia(s.kieKey, s.kieModels, s.kiePrices, log, (usd) => { job.cost += usd; }, { metaKey: s.metaKey, workspaceId: job.workspaceId, jobId: job.id }) : null;
     log(`visuals   → ${kie ? kie.describe() : s.falKey ? s.imageModel + " + " + s.videoModel : "offline stand-in clips (no kie.ai / fal.ai key)"}`);
     const clips: string[] = [];
     for (const [i, sc] of bp.visual_scenes.entries()) {

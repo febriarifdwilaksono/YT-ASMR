@@ -5,7 +5,7 @@ import { Card, CardHead, Badge } from "./ui";
 import { api, post } from "@/lib/api";
 import { KIE_MODELS, CREDITS_PER_USD, DEFAULT_SELECTION, tierPicks, unitCostUsd, estimateVideoCost, type KieSelection, type Modality } from "@/lib/kie-catalog";
 
-type S = { kieKey?: string; anthropicKey?: string; kieModels?: KieSelection; kiePrices?: Record<string, number>; claudeTasks?: Record<string, { model: string; effort: string }> };
+type S = { kieKey?: string; anthropicKey?: string; metaKey?: string; textPrimary?: "claude" | "meta"; kieModels?: KieSelection; kiePrices?: Record<string, number>; claudeTasks?: Record<string, { model: string; effort: string }> };
 const CLAUDE = [
   { id: "claude-haiku-5-5", name: "Haiku 5.5", inPerM: 0.1, outPerM: 0.5 },
   { id: "claude-sonnet-5-5", name: "Sonnet 5.5", inPerM: 2, outPerM: 10 },
@@ -57,7 +57,16 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
       </Card>
 
       <Card>
-        <CardHead title="Text AI (Claude)" sub={s.anthropicKey ? "Claude is used first; Gemini/OpenAI keys act as fallback" : "Add a Claude (Anthropic) key in API Keys to use these. Until then Gemini/OpenAI are used if set."} right={<Badge tone={s.anthropicKey ? "green" : "amber"}>{s.anthropicKey ? "Key saved" : "No key"}</Badge>} />
+        <CardHead title="Text AI" sub="AI Director, weekly brief and title variants. The primary provider is tried first; the other one, then Gemini/OpenAI, are fallbacks."
+          right={<div className="flex items-center gap-2"><span className="text-[11px] text-white/45">Primary</span>
+            <select disabled={!canEdit} value={s.textPrimary || "claude"} onChange={async (e) => setS(await post<S>("/api/settings", { textPrimary: e.target.value }, "PUT"))} className="rounded-lg border border-white/10 bg-card px-2 py-1 text-xs outline-none">
+              <option value="claude">Claude (Anthropic){s.anthropicKey ? "" : " · no key"}</option><option value="meta">Meta Muse Spark{s.metaKey ? "" : " · no key"}</option>
+            </select></div>} />
+        {(s.textPrimary || "claude") === "meta" && (
+          <div className="mx-5 mt-4 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 text-xs text-white/65">
+            Meta Muse Spark 1.3 runs every text task (no per-task model/effort choice). Est. per call: Director ≈ ${((3000 * 1.25 + 5000 * 4.25) / 1e6).toFixed(3)}, brief ≈ ${((1500 * 1.25 + 600 * 4.25) / 1e6).toFixed(4)}, titles ≈ ${((300 * 1.25 + 400 * 4.25) / 1e6).toFixed(4)}. Price $1.25 / $4.25 per 1M tokens (third-party sources). The Claude settings below apply when Claude is used as fallback.
+          </div>
+        )}
         <div className="grid gap-3 p-5 lg:grid-cols-3">
           {TASKS.map((t) => {
             const cur = { ...t.def, ...(s.claudeTasks?.[t.key] || {}) };
@@ -104,7 +113,8 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
                         <div className="mt-2 flex flex-wrap gap-1">
                           {t.cheapest === x.key && <Badge tone="green">Cheapest</Badge>}
                           {t.recommended === x.key && <Badge tone="indigo">Recommended</Badge>}
-                          {prices[x.key] != null ? <Badge tone="sky">your price</Badge> : <Badge tone={x.priceSource === "kie" ? "gray" : "amber"}>{x.priceSource === "kie" ? "kie.ai listed" : "estimate"}</Badge>}
+                          {prices[x.key] != null ? <Badge tone="sky">your price</Badge> : <Badge tone={x.priceSource === "estimate" ? "amber" : x.priceSource === "official" ? "green" : "gray"}>{x.priceSource === "kie" ? "kie.ai listed" : x.priceSource === "official" ? "official price" : "estimate"}</Badge>}
+                          {x.provider === "meta" && <Badge tone="sky">via Meta{s.metaKey ? "" : " · no key"}</Badge>}
                           {!x.idVerified && <Badge tone="amber">model id unverified</Badge>}
                         </div>
                         <p className="mt-2 text-[11px] leading-relaxed text-white/45">{x.why}</p>
