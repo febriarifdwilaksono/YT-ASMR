@@ -1,0 +1,18 @@
+CARA INSTALL AURAFLOW DI WINDOWS
+================================
+
+1. Ekstrak ZIP ini ke:  D:\Ai Agent\YOUTUBE\ASMR
+2. Double-click  INSTALL-AuraFlow.bat
+   - Kalau Node.js / ffmpeg belum ada, otomatis di-install (klik "Yes" kalau Windows minta izin).
+   - Isi email dan password untuk login AuraFlow.
+   - Tunggu beberapa menit (install + build), lalu browser terbuka di http://localhost:3000
+3. Login dengan email dan password tadi.
+4. Settings -> API Keys: isi kie.ai dan Claude atau Meta. Matikan "Preview mode" untuk video asli.
+
+Lain kali cukup double-click  START-AuraFlow.bat
+Jendela hitam harus tetap terbuka selama AuraFlow dipakai (Ctrl+C untuk berhenti).
+
+PENTING: pindahkan isi SECRETS_KEY-BACKUP.txt ke password manager, lalu hapus file itu.
+
+Kalau error: kalau installer bilang "close this window and run again", tutup lalu jalankan INSTALL-AuraFlow.bat sekali lagi.
+Kalau masih error, kirim tulisan error-nya ke Claude.

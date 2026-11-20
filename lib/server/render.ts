@@ -1,6 +1,19 @@
 import fs from "fs";
 import path from "path";
+import { execFile } from "child_process";
+import { promisify } from "util";
 import { ffmpeg, run } from "./media";
+
+/** ffmpeg 7+ reads a filter graph from a file with "-/filter_complex FILE"; older versions use "-filter_complex_script FILE"
+ *  (deprecated in 7, removed later). Detected once from `ffmpeg -version`. */
+let ffmpegMajor: number | null = null;
+async function filterScriptArgs(file: string) {
+  if (ffmpegMajor === null) {
+    try { const { stdout } = await promisify(execFile)("ffmpeg", ["-version"]); ffmpegMajor = Number(stdout.match(/ffmpeg version n?(\d+)/)?.[1] ?? 6); }
+    catch { ffmpegMajor = 6; }
+  }
+  return ffmpegMajor >= 7 ? ["-/filter_complex", file] : ["-filter_complex_script", file];
+}
 
 export interface RenderInput {
   dir: string; outDir: string; jobId: string;
@@ -70,7 +83,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
   fs.writeFileSync(fc, graph.join(";\n"));
   const mixed = path.join(r.dir, "mix.flac");
   log(`ffmpeg    → mixing ${mix.length} audio streams`);
-  await ffmpeg([...inputs, "-filter_complex_script", fc, "-map", "[aout]", "-ar", "48000", mixed]);
+  await ffmpeg([...inputs, ...(await filterScriptArgs(fc)), "-map", "[aout]", "-ar", "48000", mixed]);
   // two-pass EBU R128: measure, then apply linear normalization to hit -14 LUFS precisely
   const target = "I=-14:TP=-1.5:LRA=11";
   let stats = "";
