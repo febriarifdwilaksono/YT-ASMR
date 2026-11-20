@@ -43,7 +43,9 @@ export function checkPassword(pw: string, stored: string) {
 
 /** Session carries the user's sessionVersion: bumping it (password change/reset) logs out every existing session. */
 export const sessionToken = (u: User) => sign({ uid: u.id, sv: u.sessionVersion ?? 0 }, SESSION_DAYS * 86400);
-export const cookieOpts = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" && !process.env.INSECURE_COOKIES, path: "/", maxAge: SESSION_DAYS * 86400 };
+// Secure cookies need https; a local install on http://localhost must not set them or some browsers drop the session.
+const servedOverHttp = /^http:\/\//.test(process.env.APP_URL || "");
+export const cookieOpts = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" && !process.env.INSECURE_COOKIES && !servedOverHttp, path: "/", maxAge: SESSION_DAYS * 86400 };
 
 export async function currentUser(req: NextRequest) {
   await ensureSeed();

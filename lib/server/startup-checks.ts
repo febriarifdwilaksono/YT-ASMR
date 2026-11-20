@@ -11,7 +11,10 @@ export function startupChecks() {
   if (!e.AUTH_SECRET || e.AUTH_SECRET.length < 32) errors.push("AUTH_SECRET must be set to a random string of 32+ characters (openssl rand -hex 32).");
   if (!e.SEED_PASSWORD || e.SEED_PASSWORD === "demo1234" || e.SEED_PASSWORD.length < 10) errors.push("SEED_PASSWORD must be a strong password (10+ characters, not the demo one). It is the first Owner's password.");
   if (!e.SEED_EMAIL || e.SEED_EMAIL.endsWith("@auraflow.local")) errors.push("SEED_EMAIL must be your real email (first Owner account, password resets go there).");
-  if (!e.APP_URL?.startsWith("https://")) errors.push("APP_URL must be your public https:// address (used in emails, Google OAuth and Stripe redirects).");
+  // A personal install on your own computer (http://localhost) is allowed; anything else must be https.
+  const local = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(e.APP_URL || "");
+  if (!local && !e.APP_URL?.startsWith("https://")) errors.push("APP_URL must be your public https:// address (or http://localhost:3000 for a personal install on your own computer).");
+  if (local) warnings.push("Running as a local install (APP_URL is localhost): only this computer can open AuraFlow.");
   if (!e.SECRETS_KEY) warnings.push("SECRETS_KEY not set: stored API keys/tokens are encrypted with a key derived from AUTH_SECRET, so changing AUTH_SECRET would make them unreadable. Set SECRETS_KEY (openssl rand -hex 32).");
   if (!e.DATABASE_URL) warnings.push("DATABASE_URL not set: using the local JSON file. Fine for one server, use Postgres in production.");
   if (!e.SMTP_URL) warnings.push("SMTP_URL not set: invites, password resets and email alerts will not be emailed.");

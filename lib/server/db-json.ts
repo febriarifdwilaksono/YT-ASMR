@@ -12,7 +12,12 @@ const g = globalThis as unknown as { __db?: DB };
 function load(): DB {
   if (g.__db) return g.__db;
   if (fs.existsSync(FILE)) g.__db = JSON.parse(fs.readFileSync(FILE, "utf8"));
-  else g.__db = { tokens: [], billing: {}, stripeEvents: [], notifications: [], users: [], memberships: [], workspaces: WORKSPACES, channels: CHANNELS.map((c, i) => ({ ...c, workspaceId: i < 8 ? "w1" : "w2" })), jobs: [], settings: {} };
+  else {
+    // A fresh install starts empty (ensureSeed creates "My Studio"); DEMO_DATA=1 loads the sample channels instead.
+    const demo = process.env.DEMO_DATA === "1";
+    g.__db = { tokens: [], billing: {}, stripeEvents: [], notifications: [], users: [], memberships: [],
+      workspaces: demo ? WORKSPACES : [], channels: demo ? CHANNELS.map((c, i) => ({ ...c, workspaceId: i < 8 ? "w1" : "w2" })) : [], jobs: [], settings: {} };
+  }
   const d = g.__db!;
   d.users ||= []; d.memberships ||= []; d.notifications ||= []; d.billing ||= {}; d.stripeEvents ||= []; d.tokens ||= [];
   return d;
