@@ -1,0 +1,22 @@
+# Automatic HTTPS (Let's Encrypt) for your domain. DNS A/AAAA record must point to this server first.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+	# Large uploads are not needed (renders go server → S3), but keep webhook bodies reasonable.
+	request_body {
+		max_size 5MB
+	}
+	reverse_proxy app:3000 {
+		# long render status polls and Stripe webhooks
+		transport http {
+			read_timeout 120s
+		}
+	}
+}

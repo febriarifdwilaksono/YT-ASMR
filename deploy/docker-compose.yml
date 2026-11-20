@@ -1,0 +1,73 @@
+# AuraFlow production stack: app + Postgres + Caddy (HTTPS) + daily backups.
+#   cd deploy && cp env.example .env && nano .env && docker compose up -d --build
+# Optional dedicated render machine: see "render worker" in DEPLOY.md.
+name: auraflow
+
+services:
+  app:
+    build: { context: .., dockerfile: Dockerfile }
+    image: auraflow:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://auraflow:${POSTGRES_PASSWORD}@db:5432/auraflow
+    volumes:
+      - appdata:/app/data          # local renders (if no S3/R2), work files, auth secret fallback
+    depends_on:
+      db: { condition: service_healthy }
+    expose: ["3000"]
+    deploy:
+      resources:
+        limits: { memory: "${APP_MEMORY_LIMIT:-6g}" }   # ffmpeg 4K renders are memory hungry
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: auraflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: auraflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auraflow -d auraflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    # not published to the internet; only reachable inside this compose network
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443", "443:443/udp"]
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on: [app]
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGHOST: db
+      PGUSER: auraflow
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: auraflow
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+      BACKUP_HOUR_UTC: ${BACKUP_HOUR_UTC:-3}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    entrypoint: ["/bin/sh", "/backup.sh", "loop"]
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  appdata:
+  caddydata:
+  caddyconfig:

@@ -1,0 +1,11 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+body { background: radial-gradient(1200px 600px at 80% -10%, rgba(99,102,241,.10), transparent 60%), #090A0F; min-height: 100vh; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+.scrollbar-none::-webkit-scrollbar { display: none; }
+select option { background: #11131A; }
