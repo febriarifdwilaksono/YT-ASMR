@@ -9,6 +9,7 @@ import { findNiche } from "@/lib/niches";
 import { render } from "./render";
 import { upload, nextPrimeTime } from "./youtube";
 import { notify } from "./notify";
+import { billingEnabled, effectivePlan } from "./billing";
 import { LOCAL_DIR, storageKind, putFile, keyFor } from "./storage";
 
 export const STEP_NAMES = ["AI Director (JSON & SEO)", "Keyframes & Video Clips", "ElevenLabs Audio", "FFmpeg Stitching & Loudness", "Originality Check & Upload"];
@@ -36,12 +37,29 @@ export function ensureWorker() {
   }, 3000);
 }
 
+/**
+ * Per-plan fairness: a workspace already running its plan's parallelJobs is skipped (its jobs wait, others proceed),
+ * and paid Pro/Agency workspaces are served first. Billing off → no limits, plain FIFO.
+ * Note: across several servers the limit is best-effort (two workers may claim at the same instant).
+ */
+async function queuePolicy() {
+  if (!billingEnabled()) return {};
+  const [running, queued] = await Promise.all([db.runningCounts(), db.queuedWorkspaces()]);
+  const excludeWorkspaces: string[] = [], priorityWorkspaces: string[] = [];
+  for (const ws of queued) {
+    const { plan } = await effectivePlan(ws);
+    if ((running[ws] || 0) >= plan.limits.parallelJobs) excludeWorkspaces.push(ws);
+    if (plan.id === "pro" || plan.id === "agency") priorityWorkspaces.push(ws);
+  }
+  return { excludeWorkspaces, priorityWorkspaces };
+}
+
 async function pump() {
   if (g.__pumping || process.env.RUN_WORKER === "0") return;
   g.__pumping = true;
   try {
     while (running.size < MAX_PARALLEL) {
-      const job = await db.claimJob(WORKER_ID);
+      const job = await db.claimJob(WORKER_ID, await queuePolicy());
       if (!job) break;
       running.add(job.id);
       execute(job).finally(() => { running.delete(job.id); pump(); });

@@ -68,12 +68,16 @@ export const jsonStore: Store = {
     const d = load(); const i = d.jobs.findIndex((x) => x.id === j.id);
     j.updatedAt = Date.now(); if (i >= 0) d.jobs[i] = j; else d.jobs.push(j); save();
   },
-  async claimJob(worker) {
-    const j = load().jobs.filter((x) => x.status === "queued").sort((a, b) => a.createdAt - b.createdAt)[0];
+  async claimJob(worker, opts = {}) {
+    const ex = new Set(opts.excludeWorkspaces || []), pr = new Set(opts.priorityWorkspaces || []);
+    const j = load().jobs.filter((x) => x.status === "queued" && !ex.has(x.workspaceId))
+      .sort((a, b) => Number(pr.has(b.workspaceId)) - Number(pr.has(a.workspaceId)) || a.createdAt - b.createdAt)[0];
     if (!j) return null;
     j.status = "running"; j.worker = worker; j.updatedAt = Date.now(); save();
     return j;
   },
+  async runningCounts() { const c: Record<string, number> = {}; for (const j of load().jobs) if (j.status === "running") c[j.workspaceId] = (c[j.workspaceId] || 0) + 1; return c; },
+  async queuedWorkspaces() { return Array.from(new Set(load().jobs.filter((j) => j.status === "queued").map((j) => j.workspaceId))); },
   async failStaleJobs(staleMs) {
     let n = 0;
     for (const j of load().jobs) if (j.status === "running" && Date.now() - j.updatedAt > staleMs) { j.status = "error"; j.error = "Worker stopped while rendering (server restart?). Launch again."; n++; }

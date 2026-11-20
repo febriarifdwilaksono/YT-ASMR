@@ -91,7 +91,11 @@ export interface Store {
   /** Persist the whole job document (called often while a job runs). */
   saveJob(j: Job): Promise<void>;
   /** Atomically take the oldest queued job for this worker, or null. Safe across many servers. */
-  claimJob(worker: string): Promise<Job | null>;
+  claimJob(worker: string, opts?: { excludeWorkspaces?: string[]; priorityWorkspaces?: string[] }): Promise<Job | null>;
+  /** Running job count per workspace (for per-plan parallelism limits). */
+  runningCounts(): Promise<Record<string, number>>;
+  /** Workspaces that currently have queued jobs. */
+  queuedWorkspaces(): Promise<string[]>;
   /** Jobs left "running" by a crashed worker (no update for `staleMs`) are marked failed. */
   failStaleJobs(staleMs: number): Promise<number>;
   addNotification(n: Notification): Promise<void>;

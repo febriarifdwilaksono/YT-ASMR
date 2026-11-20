@@ -96,15 +96,21 @@ export const pgStore: Store = {
     j.updatedAt = Date.now();
     await q(`UPDATE jobs SET status = $2, updated_at = $3, data = $4 WHERE id = $1`, [j.id, j.status, j.updatedAt, JSON.stringify(j)]);
   },
-  async claimJob(worker) {
+  async claimJob(worker, opts = {}) {
     const now = Date.now();
     const [r] = await q<{ data: Job }>(`
       UPDATE jobs SET status = 'running', updated_at = $2,
         data = data || jsonb_build_object('status', 'running', 'worker', $1::text, 'updatedAt', $2::bigint)
-      WHERE id = (SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-      RETURNING data`, [worker, now]);
+      WHERE id = (SELECT id FROM jobs WHERE status = 'queued' AND NOT (workspace_id = ANY($3::text[]))
+                  ORDER BY (workspace_id = ANY($4::text[])) DESC, created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING data`, [worker, now, opts.excludeWorkspaces || [], opts.priorityWorkspaces || []]);
     return r?.data ?? null;
   },
+  async runningCounts() {
+    const rows = await q<{ workspace_id: string; n: string }>(`SELECT workspace_id, count(*) AS n FROM jobs WHERE status = 'running' GROUP BY workspace_id`);
+    return Object.fromEntries(rows.map((r) => [r.workspace_id, Number(r.n)]));
+  },
+  async queuedWorkspaces() { return (await q<{ workspace_id: string }>(`SELECT DISTINCT workspace_id FROM jobs WHERE status = 'queued'`)).map((r) => r.workspace_id); },
   async failStaleJobs(staleMs) {
     const rows = await q(`
       UPDATE jobs SET status = 'error', data = data || jsonb_build_object('status', 'error', 'error', 'Worker stopped while rendering (server restart?). Launch again.')
