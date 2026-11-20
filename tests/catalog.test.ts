@@ -1,0 +1,27 @@
+import { describe, it, expect } from "vitest";
+import { KIE_MODELS, tierPicks, estimateVideoCost, unitCostUsd, modelByKey } from "@/lib/kie-catalog";
+
+describe("kie.ai catalog", () => {
+  it("has unique keys and an input builder per model", () => {
+    expect(new Set(KIE_MODELS.map((m) => m.key)).size).toBe(KIE_MODELS.length);
+    for (const m of KIE_MODELS) expect(typeof m.input({ prompt: "p", imageUrl: "u" })).toBe("object");
+  });
+  it("picks the cheapest model per tier, honouring price overrides", () => {
+    const balanced = tierPicks("image").find((t) => t.tier === "balanced")!;
+    expect(balanced.cheapest).toBe("qwen3");
+    const overridden = tierPicks("image", { "seedream-5-5": 1 }).find((t) => t.tier === "balanced")!;
+    expect(overridden.cheapest).toBe("seedream-5-5");
+  });
+  it("prices per-second video models by clip length", () => {
+    const m = modelByKey("seedance-2-5-1080")!;
+    expect(unitCostUsd(m, undefined, 5)).toBeCloseTo((158 * 5) / 200);
+  });
+  it("estimates a video: scenes × image + scenes × clip + sound layers (thumbnail is a video frame)", () => {
+    const e = estimateVideoCost({ image: "z-image", video: "kling-3-0", sound: "eleven-sfx-v2" }, 4, 2, { "eleven-sfx-v2": 2 });
+    expect(e.total).toBeCloseTo(4 * 0.004 + 4 * 0.68 + 2 * 0.01);
+    expect(e.complete).toBe(true);
+  });
+  it("marks an estimate incomplete when a price is unknown", () => {
+    expect(estimateVideoCost({ sound: "eleven-sfx-v2" }, 4, 2).complete).toBe(false);
+  });
+});

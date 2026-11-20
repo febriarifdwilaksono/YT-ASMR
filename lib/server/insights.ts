@@ -29,7 +29,7 @@ function expectedPer14(cadence: string) {
   return 7;
 }
 
-function channelInsights(c: Channel, jobs: Job[], connected: boolean): Insight[] {
+export function channelInsights(c: Channel, jobs: Job[], connected: boolean): Insight[] {
   const out: Insight[] = [];
   const add = (key: string, i: Omit<Insight, "id" | "channelId" | "channel">) => out.push({ id: `${c.id}:${key}`, channelId: c.id, channel: c.name, ...i });
   const niche = findNiche(c.niche);
