@@ -5,7 +5,19 @@ import { Card, CardHead, Badge } from "./ui";
 import { api, post } from "@/lib/api";
 import { KIE_MODELS, CREDITS_PER_USD, DEFAULT_SELECTION, tierPicks, unitCostUsd, estimateVideoCost, type KieSelection, type Modality } from "@/lib/kie-catalog";
 
-type S = { kieKey?: string; kieModels?: KieSelection; kiePrices?: Record<string, number> };
+type S = { kieKey?: string; anthropicKey?: string; kieModels?: KieSelection; kiePrices?: Record<string, number>; claudeTasks?: Record<string, { model: string; effort: string }> };
+const CLAUDE = [
+  { id: "claude-haiku-5-5", name: "Haiku 5.5", inPerM: 0.1, outPerM: 0.5 },
+  { id: "claude-sonnet-5-5", name: "Sonnet 5.5", inPerM: 2, outPerM: 10 },
+  { id: "claude-opus-5-5", name: "Opus 5.5", inPerM: 4, outPerM: 20 },
+];
+const TASKS = [
+  { key: "director", label: "AI Director (plan + SEO, 1 call per video)", def: { model: "claude-sonnet-5-5", effort: "medium" }, tokIn: 3000, tokOut: 5000 },
+  { key: "brief", label: "Weekly AI brief", def: { model: "claude-haiku-5-5", effort: "low" }, tokIn: 1500, tokOut: 600 },
+  { key: "titles", label: "Title variants", def: { model: "claude-haiku-5-5", effort: "low" }, tokIn: 300, tokOut: 400 },
+];
+// rough multiplier on output tokens: higher effort = more thinking tokens
+const EFFORT_X: Record<string, number> = { low: 0.6, medium: 1, high: 1.8 };
 const MOD: { m: Modality; label: string; icon: typeof ImageIcon; unitNote: string }[] = [
   { m: "image", label: "Image (keyframes & thumbnail)", icon: ImageIcon, unitNote: "per image" },
   { m: "video", label: "Image → video (scene loops)", icon: Film, unitNote: "per clip" },
@@ -42,6 +54,31 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
         </div>
         {!s.kieKey && <p className="mt-3 flex items-center gap-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-300"><Info className="h-4 w-4" />No kie.ai key saved yet. Renders use fal.ai/ElevenLabs keys if set, otherwise offline preview clips.</p>}
         {!est.complete && <p className="mt-2 text-xs text-white/40">“+”: some selected models have no known price yet. Enter it below to complete the estimate.</p>}
+      </Card>
+
+      <Card>
+        <CardHead title="Text AI (Claude)" sub={s.anthropicKey ? "Claude is used first; Gemini/OpenAI keys act as fallback" : "Add a Claude (Anthropic) key in API Keys to use these. Until then Gemini/OpenAI are used if set."} right={<Badge tone={s.anthropicKey ? "green" : "amber"}>{s.anthropicKey ? "Key saved" : "No key"}</Badge>} />
+        <div className="grid gap-3 p-5 lg:grid-cols-3">
+          {TASKS.map((t) => {
+            const cur = { ...t.def, ...(s.claudeTasks?.[t.key] || {}) };
+            const m = CLAUDE.find((x) => x.id === cur.model)!;
+            const est = (t.tokIn * m.inPerM + t.tokOut * EFFORT_X[cur.effort] * m.outPerM) / 1e6;
+            const save = async (patch: Partial<typeof cur>) => setS(await post<S>("/api/settings", { claudeTasks: { [t.key]: { ...cur, ...patch } } }, "PUT"));
+            const isRec = cur.model === t.def.model && cur.effort === t.def.effort;
+            return (
+              <div key={t.key} className="rounded-xl border border-white/10 bg-white/[.02] p-4">
+                <p className="text-sm font-medium text-white">{t.label}</p>
+                <div className="mt-3 flex gap-2">
+                  <select disabled={!canEdit} value={cur.model} onChange={(e) => save({ model: e.target.value })} className="flex-1 rounded-lg border border-white/10 bg-card px-2 py-1.5 text-xs outline-none">{CLAUDE.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+                  <select disabled={!canEdit} value={cur.effort} onChange={(e) => save({ effort: e.target.value })} className="rounded-lg border border-white/10 bg-card px-2 py-1.5 text-xs outline-none">{["low", "medium", "high"].map((x) => <option key={x}>{x}</option>)}</select>
+                </div>
+                <p className="mt-2 font-mono text-xs text-emerald-400">≈ ${est < 0.01 ? est.toFixed(4) : est.toFixed(3)} <span className="text-white/35">per call (estimate)</span></p>
+                <div className="mt-2 flex flex-wrap gap-1">{isRec ? <Badge tone="indigo">Recommended</Badge> : <button onClick={() => save(t.def)} className="text-[11px] text-indigo-300 hover:underline">Reset to recommended</button>}{cur.model === "claude-haiku-5-5" && <Badge tone="green">Cheapest</Badge>}</div>
+              </div>
+            );
+          })}
+        </div>
+        <p className="px-5 pb-5 text-[11px] text-white/35">Prices: Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20 per million input / output tokens. Effort = how much the model thinks: higher is better quality but more output tokens. Actual costs are recorded per video in the job.</p>
       </Card>
 
       {MOD.map(({ m, label, icon: Icon, unitNote }) => (

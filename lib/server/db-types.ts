@@ -16,6 +16,8 @@ export interface Settings {
   googleClientId?: string; googleClientSecret?: string;
   dismissedInsights?: string[];
   kieKey?: string;
+  anthropicKey?: string;
+  claudeTasks?: Partial<Record<"director" | "brief" | "titles", { model: "claude-haiku-5-5" | "claude-sonnet-5-5" | "claude-opus-5-5"; effort: "low" | "medium" | "high" }>>;
   kieModels?: import("@/lib/kie-catalog").KieSelection;
   kiePrices?: Record<string, number>; // per-workspace price overrides in kie credits
   notify?: NotifySettings;

@@ -99,7 +99,7 @@ async function execute(job: Job) {
   try {
     // 1. Director
     step(cur, "running", 10);
-    const bp = await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide }, s, log);
+    const bp = await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide }, s, log, (usd) => { job.cost += usd; });
     job.blueprint = bp;
     log(`director  ✓ blueprint: ${bp.visual_scenes.length} scenes · "${bp.youtube_seo_packaging.title}"`);
     step(cur, "done", 100);

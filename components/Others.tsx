@@ -73,6 +73,10 @@ export function Queue({ channels, notify }: { channels: Channel[]; notify: (s: s
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function Growth({ channel, onInsight }: { channel: Channel; onInsight: (i: Insight) => void }) {
   const [title, setTitle] = useState("Heavy Rain on a Tin Roof Cabin — 2 Hours of Deep Sleep");
+  const [variants, setVariants] = useState<string[]>([]);
+  const [genBusy, setGenBusy] = useState(false);
+  const [genErr, setGenErr] = useState("");
+  const [genBy, setGenBy] = useState("");
   const len = title.length;
   const score = Math.min(100, 40 + (len >= 40 && len <= 70 ? 25 : 0) + (/\d/.test(title) ? 10 : 0) + (/sleep|relax|study|focus|anxiety|tingles/i.test(title) ? 15 : 0) + (/[—|]/.test(title) ? 10 : 0));
   return (
@@ -98,9 +102,13 @@ export function Growth({ channel, onInsight }: { channel: Channel; onInsight: (i
             <Bar v={score} tone={score > 75 ? "from-emerald-400 to-teal-500" : undefined} />
             <div className="space-y-1.5">
               <p className="text-[11px] uppercase tracking-wider text-white/35">AI variants</p>
-              {["Rain on Cabin Roof 🌧️ Fall Asleep in 5 Minutes (2 Hours)", "Thunderstorm Sounds for Deep Sleep — Dark Screen 2H", "Cozy Rainy Night in the Woods | Sleep, Study, Relax"].map((v) => (
+              <button disabled={genBusy} onClick={async () => { setGenBusy(true); setGenErr(""); try { const r = await post<{ titles: string[]; provider: string }>("/api/titles", { channelId: channel.id, title }); setVariants(r.titles); setGenBy(r.provider); } catch (e) { setGenErr((e as Error).message); } setGenBusy(false); }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 py-1.5 text-xs text-white/75 hover:bg-white/5 disabled:opacity-50">{genBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Generate 3 variants with AI</button>
+              {genErr && <p className="text-[11px] text-rose-300">{genErr}</p>}
+              {variants.map((v) => (
                 <button key={v} onClick={() => setTitle(v)} className="block w-full truncate rounded-lg bg-white/[.03] px-3 py-2 text-left text-xs text-white/75 hover:bg-white/[.06]">{v}</button>
               ))}
+              {genBy && <p className="text-[10px] text-white/30">by {genBy}</p>}
             </div>
           </div>
         </Card>
@@ -301,6 +309,7 @@ function YouTubeAccounts({ channels, st, setSt, isOwner }: { channels: Channel[]
                 {y?.avatar ? <img src={y.avatar} alt="" className="h-9 w-9 rounded-full" /> : <div className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br ${c.color} text-sm font-bold`}>{c.name[0]}</div>}
                 <div className="min-w-0 flex-1"><p className="truncate text-sm text-white">{c.name}</p><p className="truncate text-xs text-white/40">{y?.connected ? `→ ${y.title || "YouTube channel"}` : "Not connected"}</p></div>
                 {y?.connected && <Badge tone="green"><CheckCircle2 className="h-3 w-3" />Connected</Badge>}
+                {isOwner && y?.connected && <button onClick={async () => { if (!confirm(`Disconnect ${c.name}? AuraFlow forgets its Google token and deletes its synced analytics.`)) return; await post("/api/youtube/disconnect", { channelId: c.id }); setSt(await api<SettingsDTO>("/api/settings")); }} className="rounded-lg border border-white/10 px-2 py-1.5 text-xs text-rose-300/80 hover:bg-white/5">Disconnect</button>}
                 {isOwner && (
                   <a href={hasClient ? `/api/youtube/connect?ws=${ws}&channel=${c.id}` : undefined} onClick={(e) => { if (!hasClient) { e.preventDefault(); alert("Save your Google Client ID & Secret above first."); } }}
                     className="flex items-center gap-2 rounded-lg border border-white/10 px-3 py-1.5 text-xs text-white/80 hover:bg-white/5"><Youtube className="h-4 w-4 text-rose-500" />{y?.connected ? "Reconnect" : "Connect with Google"}</a>
@@ -354,9 +363,10 @@ export function Settings({ channels, channel, role, initialTab, autoPlan }: { ch
             <Toggle on={!!st?.previewMode} set={async (b) => setSt(await post<SettingsDTO>("/api/settings", { previewMode: b }, "PUT"))} />
           </div>
           <div className="grid gap-6 p-5 lg:grid-cols-2">
+            <KeyRow label="Claude · Anthropic (recommended for text)" hint="AI Director, weekly brief, title variants. Pick model + effort in the AI Models tab." field="anthropicKey" service="claude" settings={st} onSaved={setSt} />
             <KeyRow label="kie.ai (recommended)" hint="One key for images, image-to-video, sound & music. Pick models in the AI Models tab." field="kieKey" service="kie" settings={st} onSaved={setSt} />
-            <KeyRow label="LLM Brain · Gemini" hint="AI Director & SEO (preferred)" field="geminiKey" service="llm" settings={st} onSaved={setSt} />
-            <KeyRow label="LLM Brain · OpenAI" hint="Used if no Gemini key" field="openaiKey" service="llm" settings={st} onSaved={setSt} />
+            <KeyRow label="Fallback: Gemini" hint="Used for text when no Claude key, or if Claude fails" field="geminiKey" service="llm" settings={st} onSaved={setSt} />
+            <KeyRow label="Fallback: OpenAI" hint="Used if neither Claude nor Gemini is available" field="openaiKey" service="llm" settings={st} onSaved={setSt} />
             <KeyRow label="Fallback: fal.ai" hint="Used only when no kie.ai key is set · Flux + Kling image-to-video" field="falKey" service="fal" settings={st} onSaved={setSt} />
             <KeyRow label="Fallback: ElevenLabs" hint="SFX when no kie.ai key · whisper voice-over (always ElevenLabs)" field="elevenKey" service="eleven" settings={st} onSaved={setSt} />
             <KeyRow label="Backend Webhook" hint="n8n / FastAPI URL · receives job.done events" field="webhookUrl" service="webhook" settings={st} onSaved={setSt} />

@@ -62,6 +62,7 @@ export default function Invite({ params }: { params: { token: string } }) {
         <input className={authInput} value={info.email} disabled aria-label="Email" />
         <input className={authInput} placeholder="Your name" autoComplete="name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
         <input className={authInput} type="password" autoComplete="new-password" required minLength={8} placeholder="Create a password (min. 8 characters)" value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+        <p className="text-[11px] leading-relaxed text-white/40">By creating an account you agree to the <a href="/terms" target="_blank" className="text-indigo-300 hover:underline">Terms</a> and <a href="/privacy" target="_blank" className="text-indigo-300 hover:underline">Privacy Policy</a>.</p>
         {err && <Msg>{err}</Msg>}
         <button disabled={busy} className={authButton}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserPlus className="h-4 w-4" />}Create account & join</button>
       </form>

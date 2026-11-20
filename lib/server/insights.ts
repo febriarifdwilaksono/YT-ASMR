@@ -1,5 +1,6 @@
 import { db, type Job } from "./db";
 import { NICHES, findNiche } from "@/lib/niches";
+import { llmText, llmConfigured } from "./llm";
 import type { Channel } from "@/lib/data";
 
 /**
@@ -165,21 +166,12 @@ const g = globalThis as unknown as { __brief?: Map<string, { at: number; text: s
 const cache = (g.__brief ||= new Map());
 export async function weeklyBrief(ws: string, insights: Insight[]) {
   const s = await db.settings(ws);
-  if (!s.geminiKey && !s.openaiKey) return null;
+  if (!llmConfigured(s)) return null;
   const key = ws + ":" + insights.map((i) => i.id).join(",");
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.text;
   const prompt = `You are a YouTube growth strategist for an ASMR channel network. Write a 3-4 sentence weekly brief in plain English for the owner: what matters most this week and the 2 concrete actions to take first. Use only these facts, do not invent numbers:\n${JSON.stringify(insights.slice(0, 12).map((i) => ({ channel: i.channel, severity: i.severity, title: i.title, evidence: i.evidence })))}`;
-  try {
-    let text = "";
-    if (s.geminiKey) {
-      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${s.llmModel.startsWith("gemini") ? s.llmModel : "gemini-2.5-flash"}:generateContent?key=${s.geminiKey}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] }) });
-      text = (await r.json()).candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-    } else {
-      const r = await fetch("https://api.openai.com/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${s.openaiKey}` }, body: JSON.stringify({ model: s.llmModel.startsWith("gemini") ? "gpt-4.1-mini" : s.llmModel, messages: [{ role: "user", content: prompt }] }) });
-      text = (await r.json()).choices?.[0]?.message?.content ?? "";
-    }
-    if (text) cache.set(key, { at: Date.now(), text: text.trim() });
-    return text.trim() || null;
-  } catch { return null; }
+  const r = await llmText(s, "brief", prompt);
+  if (r?.text) cache.set(key, { at: Date.now(), text: r.text });
+  return r?.text ?? null;
 }

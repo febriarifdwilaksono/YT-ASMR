@@ -15,6 +15,7 @@ export function startupChecks() {
   if (!e.DATABASE_URL) warnings.push("DATABASE_URL not set: using the local JSON file. Fine for one server, use Postgres in production.");
   if (!e.SMTP_URL) warnings.push("SMTP_URL not set: invites, password resets and email alerts will not be emailed.");
   if (e.BILLING_ENABLED === "1" && (!e.STRIPE_SECRET_KEY || !e.STRIPE_WEBHOOK_SECRET)) errors.push("BILLING_ENABLED=1 needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET.");
+  if (!e.LEGAL_COMPANY_NAME || !e.LEGAL_CONTACT_EMAIL || !e.LEGAL_JURISDICTION) warnings.push("LEGAL_COMPANY_NAME / LEGAL_CONTACT_EMAIL / LEGAL_JURISDICTION not set: /terms and /privacy show a 'draft template' banner. Stripe and Google OAuth review need real pages.");
   if (e.STRIPE_SECRET_KEY?.startsWith("sk_test_")) warnings.push("Stripe is in TEST mode (sk_test_…). No real payments will be taken.");
   try { execFileSync("ffmpeg", ["-hide_banner", "-filters"], { stdio: "pipe" }).toString().includes("gradients") || warnings.push("ffmpeg lacks the 'gradients' filter (needs ffmpeg 6+): offline preview clips will fail."); }
   catch { errors.push("ffmpeg is not installed or not on PATH."); }

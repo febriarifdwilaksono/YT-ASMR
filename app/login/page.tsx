@@ -42,6 +42,7 @@ export default function Login() {
           <input className={input} type="email" autoComplete="email" placeholder="Email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
           <input className={input} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} placeholder={mode === "signup" ? "Password (min. 8 characters)" : "Password"} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
           {mode === "login" && <div className="-mt-1 text-right"><a href="/forgot" className="text-xs text-white/45 hover:text-indigo-300">Forgot password?</a></div>}
+          {mode === "signup" && <p className="text-[11px] leading-relaxed text-white/40">By creating an account you agree to the <a href="/terms" target="_blank" className="text-indigo-300 hover:underline">Terms of Service</a> and <a href="/privacy" target="_blank" className="text-indigo-300 hover:underline">Privacy Policy</a>.</p>}
           {err && <p className="rounded-lg bg-rose-500/10 px-3 py-2 text-xs text-rose-300">{err}</p>}
           <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 py-2.5 text-sm font-medium text-white transition hover:brightness-110 disabled:opacity-60">
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}{mode === "login" ? "Sign in" : "Create account"}

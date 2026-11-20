@@ -163,7 +163,7 @@ export default function Welcome() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-8 text-xs text-white/40 sm:flex-row">
           <span className="flex items-center gap-2"><Waves className="h-3.5 w-3.5" />AuraFlow Studio</span>
           <span>Not affiliated with or endorsed by YouTube or Google.</span>
-          <span className="flex gap-4"><a href="#pricing" className="hover:text-white">Pricing</a><a href="#faq" className="hover:text-white">FAQ</a><a href="/login" className="hover:text-white">Sign in</a></span>
+          <span className="flex gap-4"><a href="#pricing" className="hover:text-white">Pricing</a><a href="/terms" className="hover:text-white">Terms</a><a href="/privacy" className="hover:text-white">Privacy</a><a href="/login" className="hover:text-white">Sign in</a></span>
         </div>
       </footer>
     </div>

@@ -7,4 +7,4 @@ export function middleware(req: NextRequest) {
   if (req.nextUrl.pathname === "/") return NextResponse.rewrite(new URL("/welcome", req.url));
   return NextResponse.redirect(new URL("/login", req.url));
 }
-export const config = { matcher: ["/((?!login|forgot|reset|invite|welcome|landing|robots.txt|sitemap.xml|api|_next|renders|favicon).*)"] };
+export const config = { matcher: ["/((?!login|forgot|reset|invite|welcome|terms|privacy|landing|robots.txt|sitemap.xml|api|_next|renders|favicon).*)"] };

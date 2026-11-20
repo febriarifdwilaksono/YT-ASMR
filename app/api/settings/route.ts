@@ -2,7 +2,7 @@ import { db, type Settings } from "@/lib/server/db";
 import { handle, json, wsOf } from "@/lib/server/http";
 import { modelByKey } from "@/lib/kie-catalog";
 export const dynamic = "force-dynamic";
-const KEYS = ["geminiKey", "openaiKey", "falKey", "elevenKey", "googleClientSecret", "kieKey"] as const;
+const KEYS = ["geminiKey", "openaiKey", "falKey", "elevenKey", "googleClientSecret", "kieKey", "anthropicKey"] as const;
 const mask = ({ notify: _n, ...s }: Settings) => ({ ...s, ...Object.fromEntries(KEYS.map((k) => [k, s[k] ? "••••" + s[k]!.slice(-4) : ""])),
   youtube: Object.fromEntries(Object.entries(s.youtube || {}).map(([id, y]) => [id, { connected: !!y.refreshToken, title: y.title, avatar: y.avatar }])) });
 export const GET = handle(async (req) => json(mask(await db.settings(await wsOf(req, "Editor")))));
@@ -15,6 +15,15 @@ export const PUT = handle(async (req) => {
     const sel: Record<string, string> = {};
     for (const [mod, k] of Object.entries(b.kieModels)) { const m = modelByKey(String(k)); if (m && m.modality === mod) sel[mod] = m.key; }
     patch.kieModels = { ...((await db.settings(ws)).kieModels || {}), ...sel };
+  }
+  if (b.claudeTasks && typeof b.claudeTasks === "object") {
+    const MODELS = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"], EFFORTS = ["low", "medium", "high"];
+    const cur = { ...((await db.settings(ws)).claudeTasks || {}) } as NonNullable<Settings["claudeTasks"]>;
+    for (const t of ["director", "brief", "titles"] as const) {
+      const v = b.claudeTasks[t]; if (!v) continue;
+      if (MODELS.includes(v.model) && EFFORTS.includes(v.effort)) cur[t] = { model: v.model, effort: v.effort };
+    }
+    patch.claudeTasks = cur;
   }
   if (b.kiePrices && typeof b.kiePrices === "object") {
     const cur = { ...((await db.settings(ws)).kiePrices || {}) };
