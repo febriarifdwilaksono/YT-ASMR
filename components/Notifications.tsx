@@ -82,11 +82,29 @@ export function NotificationSettings({ isOwner }: { isOwner: boolean }) {
         <Card>
           <CardHead title="Telegram" sub="Instant alerts on your phone" right={s.telegramChatId ? <Badge tone="green">Connected</Badge> : <Badge>Not set</Badge>} />
           <div className="space-y-3 p-5">
-            <ol className="list-decimal space-y-1 pl-4 text-xs text-white/50">
-              <li>Open <span className="text-white/80">@BotFather</span> in Telegram → <span className="font-mono">/newbot</span> → copy the token.</li>
-              <li>Open your new bot and press <span className="text-white/80">Start</span> (or add it to a team group).</li>
-              <li>Paste the token below and click <span className="text-white/80">Detect chat</span>.</li>
+            <ol className="space-y-3 text-xs text-white/55">
+              <li className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-[11px] font-semibold text-indigo-300">1</span>
+                <div><p className="text-white/85">Create your bot with BotFather</p>
+                  <p className="mt-0.5">Open <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className="text-indigo-300 hover:underline">@BotFather</a> (the official one, blue check) → press <b className="text-white/80">Start</b> → send <span className="rounded bg-white/5 px-1 font-mono">/newbot</span>. Give it any name (e.g. <i>AuraFlow Alerts</i>) and a username ending in <span className="font-mono">bot</span> (e.g. <span className="font-mono">auraflow_alerts_bot</span>).</p>
+                  <a href="https://t.me/BotFather" target="_blank" rel="noreferrer" className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-white/10 px-2 py-1 text-[11px] text-white/75 hover:bg-white/5">Open BotFather in Telegram ↗</a></div></li>
+              <li className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-[11px] font-semibold text-indigo-300">2</span>
+                <div><p className="text-white/85">Copy the token</p>
+                  <p className="mt-0.5">BotFather replies with a token like <span className="font-mono text-white/70">7123456789:AAHk3x9…</span> (numbers, a colon, then a long code). Copy all of it. Keep it private: whoever has it controls the bot.</p></div></li>
+              <li className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-[11px] font-semibold text-indigo-300">3</span>
+                <div><p className="text-white/85">Say hello to YOUR bot</p>
+                  <p className="mt-0.5">Tap the <span className="font-mono">t.me/…bot</span> link in BotFather&apos;s message, press <b className="text-white/80">Start</b> (or send &quot;hi&quot;). Telegram doesn&apos;t let a bot message you first. For a team group: add the bot to the group and send any message there.</p></div></li>
+              <li className="flex gap-3"><span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-indigo-500/20 text-[11px] font-semibold text-indigo-300">4</span>
+                <div><p className="text-white/85">Paste the token here → <b>Detect chat</b> → <b>Send test</b></p>
+                  <p className="mt-0.5">The badge turns <span className="text-emerald-400">Connected</span> and a test message arrives in Telegram.</p></div></li>
             </ol>
+            <details className="rounded-lg border border-white/5 bg-white/[.02] px-3 py-2 text-[11px] text-white/50">
+              <summary className="cursor-pointer text-white/65">Doesn&apos;t work?</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-4">
+                <li><b className="text-white/70">“No messages yet”</b>: you pressed Start in BotFather, not in your own bot. Open your bot, send “hi”, then Detect chat again.</li>
+                <li><b className="text-white/70">“Token is not valid”</b>: part of the token is missing. Copy it again from BotFather (or send <span className="font-mono">/token</span> there to get it again).</li>
+                <li>No test message: make sure you didn&apos;t block the bot, then press Detect chat again.</li>
+              </ul>
+            </details>
             <input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="123456789:AA…" className={`${input} font-mono`} />
             <div className="flex flex-wrap items-center gap-2">
               <button disabled={!!busy} onClick={() => run("detect", async () => { const r = await post<{ chatId: string; name: string }>("/api/notifications/detect-chat", { token }); setS({ ...s, telegramChatId: r.chatId, telegramToken: "••••" + token.slice(-4) }); setToken("••••" + token.slice(-4)); setMsg({ ok: true, text: `Connected to "${r.name}" (chat ${r.chatId})` }); })} className="flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs hover:bg-white/5">{busy === "detect" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}Detect chat</button>

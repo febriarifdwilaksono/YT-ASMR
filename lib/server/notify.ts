@@ -36,6 +36,7 @@ export async function sendTelegram(token: string, chatId: string, html: string) 
 export async function detectTelegramChat(token: string) {
   const r = await fetch(`${TG()}/bot${token}/getUpdates?limit=20`);
   const d = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 404) throw new Error("Token is not valid. Copy the whole token from BotFather (it looks like 123456789:AA…).");
   if (!r.ok || !d.ok) throw new Error(d.description || `Telegram ${r.status}`);
   const msgs = (d.result || []).map((u: { message?: { chat: { id: number; title?: string; first_name?: string; username?: string } } ; my_chat_member?: { chat: { id: number; title?: string } } }) => u.message?.chat || u.my_chat_member?.chat).filter(Boolean);
   const last = msgs[msgs.length - 1];
