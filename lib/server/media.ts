@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
-import { spawn } from "child_process";
+import { spawn, execFile } from "child_process";
+import { promisify } from "util";
 import { trackChild } from "./job-context";
 
 export const run = (bin: string, args: string[], onLine?: (l: string) => void) =>
@@ -214,3 +215,15 @@ export async function makeWhisper(text: string, dir: string, key: string | undef
   fs.writeFileSync(out, Buffer.from(await r.arrayBuffer()));
   return out;
 }
+
+/** ffmpeg 7+ reads a filter graph from a file with "-/filter_complex FILE"; older versions use "-filter_complex_script FILE"
+ *  (deprecated in 7, removed later). Detected once from `ffmpeg -version`. */
+let ffmpegMajor: number | null = null;
+export async function filterScriptArgs(file: string) {
+  if (ffmpegMajor === null) {
+    try { const { stdout } = await promisify(execFile)("ffmpeg", ["-version"]); ffmpegMajor = Number(stdout.match(/ffmpeg version n?(\d+)/)?.[1] ?? 6); }
+    catch { ffmpegMajor = 6; }
+  }
+  return ffmpegMajor >= 7 ? ["-/filter_complex", file] : ["-filter_complex_script", file];
+}
+

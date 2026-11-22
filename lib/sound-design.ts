@@ -58,31 +58,58 @@ export interface Master {
   lp: number;
   /** air absorption on far triggers: share of trigger hits placed far away (0-1) */
   farShare: number;
+  /** slow natural rise and fall of each ambience bed (± dB over 15-110 s, like real rain or wind); 0 = constant */
+  drift: number;
 }
-export const DEFAULT_MASTER: Master = { hp: 30, deharsh: -2, width: 1.15, lp: 0, farShare: 0.4 };
+export const DEFAULT_MASTER: Master = { hp: 30, deharsh: -2, width: 1.15, lp: 0, farShare: 0.4, drift: 1 };
 const MASTER: Partial<Record<Category, Partial<Master>>> = {
-  "Nature & Weather": { hp: 20, width: 1.25, farShare: 0.55 },
-  "Ambience & Noise": { hp: 20, deharsh: -3, width: 1.2, lp: 14000, farShare: 0.5 },
-  "Whisper & Vocal": { hp: 60, deharsh: -3, width: 1.0, farShare: 0 },
-  Roleplay: { hp: 50, deharsh: -2.5, width: 1.05, farShare: 0.1 },
-  "Food & Mukbang": { hp: 50, deharsh: -1.5, width: 1.05, farShare: 0 },
-  "Tapping & Tactile": { hp: 40, deharsh: -1, width: 1.1, farShare: 0 },
-  "Beauty & Body Care": { hp: 50, deharsh: -3, width: 1.05, farShare: 0 },
+  "Nature & Weather": { hp: 20, width: 1.25, farShare: 0.55, drift: 2 },
+  "Ambience & Noise": { hp: 20, deharsh: -3, width: 1.2, lp: 14000, farShare: 0.5, drift: 0 },
+  "Whisper & Vocal": { hp: 60, deharsh: -3, width: 1.0, farShare: 0, drift: 0 },
+  Roleplay: { hp: 50, deharsh: -2.5, width: 1.05, farShare: 0.1, drift: 0.5 },
+  "Food & Mukbang": { hp: 50, deharsh: -1.5, width: 1.05, farShare: 0, drift: 0 },
+  "Tapping & Tactile": { hp: 40, deharsh: -1, width: 1.1, farShare: 0, drift: 0 },
+  "Beauty & Body Care": { hp: 50, deharsh: -3, width: 1.05, farShare: 0, drift: 0 },
   "Sound Healing & Music": { hp: 25, deharsh: -1.5, width: 1.25, farShare: 0.3 },
-  "Animals & Pets": { hp: 25, width: 1.1, farShare: 0.3 },
+  "Animals & Pets": { hp: 25, width: 1.1, farShare: 0.3, drift: 1.5 },
 };
 /** Mastering settings for a niche (category defaults + overrides). */
 export const masterFor = (niche: string): Master => ({ ...DEFAULT_MASTER, ...(MASTER[categoryOf(niche)] || {}) });
 
-/** ffmpeg audio filter chain for the final master (before 2-pass loudnorm to -14 LUFS / -1.5 dBTP). */
+/** ffmpeg audio filter chain for the final master (EQ part; stereo in stereoStage, loudness at the end of render). */
 export function masterFilter(m: Master): string {
   const f = [`highpass=f=${m.hp}:p=2`];
   if (m.deharsh < 0) f.push(`equalizer=f=4200:t=q:w=1.1:g=${m.deharsh}`);
   if (m.lp > 0) f.push(`lowpass=f=${m.lp}:p=1`);
-  if (m.width !== 1) f.push(`extrastereo=m=${m.width}:c=false`);
   return f.join(",");
 }
 
+/**
+ * Stereo like a real field recording (measured on a reference recording: left/right correlation 0.99 below 200 Hz,
+ * about 0 above 5 kHz). The mix is split in 3 bands that add back up exactly (Linkwitz-Riley crossover):
+ *  - below 150 Hz: mono (both ears hear the same bass; panned or phasey bass sounds fake and tiring)
+ *  - 150 Hz - 2.5 kHz: width as set for the niche
+ *  - above 2.5 kHz: width + decorrelated left/right (open, airy space) for wide niches
+ */
+export function stereoStage(m: Master, input: string, output: string): string {
+  const wide = m.width !== 1 ? `extrastereo=m=${m.width}:c=false` : "anull";
+  const air = m.width >= 1.15 ? `adecorrelate=stages=6:seed=7,${wide}` : wide;
+  return [
+    `[${input}]acrossover=split='150 2500':order=4th[xlo][xmid][xhi]`,
+    `[xlo]pan=stereo|c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1[xlo2]`,
+    `[xmid]${wide}[xmid2]`,
+    `[xhi]${air}[xhi2]`,
+    `[xlo2][xmid2][xhi2]amix=inputs=3:normalize=0[${output}]`,
+  ].join(";");
+}
+
+/** Slow natural rise and fall of a bed (two slow waves, seeded per bed so beds move independently). "" when off. */
+export function bedDrift(db: number, seed: number): string {
+  if (!(db > 0)) return "";
+  const r = (k: number) => { const x = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+  const p1 = (40 + r(1) * 70).toFixed(1), p2 = (15 + r(2) * 22).toFixed(1), f1 = (r(3) * 6.283).toFixed(2), f2 = (r(4) * 6.283).toFixed(2);
+  return `,volume=eval=frame:volume='pow(10,${db}*(0.6*sin(2*PI*t/${p1}+${f1})+0.4*sin(2*PI*t/${p2}+${f2}))/20)'`;
+}
 
 /** One profile per niche category (14 categories cover all 728 niches). */
 export const CATEGORY_PROFILES: Record<Category, SoundProfile> = {
@@ -246,8 +273,8 @@ export function enhanceSoundPrompt(prompt: string, _niche: string, kind: "bed" |
   base = base.replace(/\(\s*\)/g, "").replace(/\s+,/g, ",").replace(/(,\s*){2,}/g, ", ").replace(/\s{2,}/g, " ").replace(/^[\s,.;]+|[\s,.;]+$/g, "");
   const lower = base.toLowerCase();
   const tail = (kind === "bed"
-    ? ["steady and seamless", "realistic high fidelity", "no music", "no voices"]
-    : ["one single sound with a natural decay", "realistic high fidelity", "no music", "no voices"])
+    ? ["steady and seamless", "natural irregular detail like a real field recording", "realistic high fidelity", "no music", "no voices"]
+    : ["one single natural event with uneven texture and a natural decay", "realistic high fidelity", "no music", "no voices"])
     .filter((t) => !lower.includes(t.split(" ").slice(-1)[0] === "decay" ? "decay" : t));
   const end = tail.length ? ", " + tail.join(", ") : "";
   return (base.slice(0, Math.max(0, max - end.length)).replace(/[\s,.;]+$/, "") + end).slice(0, max);
@@ -297,6 +324,7 @@ SOUND IDENTITY:
 - At least half of the random_triggers are sounds that only this concept has. Stock layers (gutter drips, wood creaks, wind through pines, distant thunder, fireplace crackle) only when the concept itself names them.
 - Character must follow the concept: a drizzle is light, sparse and bright; a downpour is dense and loud; indoors is muffled and warm; open air is wide and airy.
 - elevenlabs_sfx_prompt: plain words a sound generator understands, 12-35 words, English: the sound source + the surface/material + where the listener is + intensity/rhythm + texture. NO microphone or engineering terms (binaural, ORTF, KU100, HRTF, RT60, proximity effect, metres): the generator ignores them. Beds steady and loopable; triggers single 3-8 s events with a natural decay.
+- REALISM (what makes a real recording sound real): nothing is perfectly even. A bed has small irregular details inside it (single drops, tiny crackles, leaves moving) on top of a steady wash. A trigger rises out of the ambience with uneven intensity inside it (small crackles, a second swell) and a long natural fade back into the background, never a clean isolated sample. Describe that texture in the prompt (e.g. "uneven", "irregular", "rolling", "scattered").
 - Layer count: follow [SOUND_LAYER_BUDGET] in the request exactly (every layer is a paid generation). Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
 }
 

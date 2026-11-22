@@ -1,5 +1,14 @@
 import fs from "fs";
-import { ffmpeg } from "./media";
+import { ffmpeg, filterScriptArgs } from "./media";
+
+/** Loudness envelope (dB per 100 ms window) → seconds [start, end) of the clip's steady middle part. */
+async function steadyPart(input: string, out: string) {
+  const env = out + ".rms.txt";
+  await ffmpeg(["-i", input, "-af", `aresample=48000,asetnsamples=n=4800,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file='${env.replace(/\\/g, "/").replace(/:/g, "\\:")}'`, "-f", "null", "-"]);
+  const levels = fs.readFileSync(env, "utf8").split("\n").filter((l) => l.includes("RMS_level")).map((l) => Number(l.split("=")[1]));
+  fs.rmSync(env, { force: true });
+  return steadyRange(levels, 0.1);
+}
 
 /**
  * Turn a generated ambience clip into a loop unit that repeats without gaps or "breathing".
@@ -10,11 +19,7 @@ import { ffmpeg } from "./media";
  * crossfaded into its start with an equal-power curve. Output length = steady part − crossfade.
  */
 export async function seamlessBed(input: string, out: string) {
-  const env = out + ".rms.txt";
-  await ffmpeg(["-i", input, "-af", `aresample=48000,asetnsamples=n=4800,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file='${env.replace(/\\/g, "/").replace(/:/g, "\\:")}'`, "-f", "null", "-"]);
-  const levels = fs.readFileSync(env, "utf8").split("\n").filter((l) => l.includes("RMS_level")).map((l) => Number(l.split("=")[1]));
-  fs.rmSync(env, { force: true });
-  const { start, end } = steadyRange(levels, 0.1);
+  const { start, end } = await steadyPart(input, out);
   const len = end - start;
   const fade = Math.min(1.5, len / 4);
   await ffmpeg(["-i", input, "-filter_complex",
@@ -23,6 +28,61 @@ export async function seamlessBed(input: string, out: string) {
     `[x][y]acrossfade=d=${fade.toFixed(3)}:c1=qsin:c2=qsin[o]`, "-map", "[o]", "-c:a", "pcm_s16le", out + ".part.wav"]);
   fs.renameSync(out + ".part.wav", out);
   return { out, seconds: len - fade, trimmed: { start, end } };
+}
+
+/** Small seeded random generator (same job = same bed on a re-render). */
+function seeded(seed: number) {
+  let a = seed >>> 0 || 1;
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+
+/**
+ * Where each piece of a non-repeating bed comes from. A real recording never repeats; a 12-20 s AI clip looped for
+ * hours repeats the same drops/crackles every few seconds and the ear learns the pattern. So the bed is rebuilt from
+ * random pieces of the clip's steady part (random start, 45-100% of the part long, some with left/right swapped),
+ * joined with equal-power crossfades, in an order that never shows the same piece twice in a row.
+ * Covers `seconds` (+ `fade` before and after so the result can be crossfaded into its own start).
+ */
+export function bedPieces(len: number, seconds: number, seed: number) {
+  const rnd = seeded(seed);
+  const fade = Math.min(1.5, len / 4);
+  const minLen = Math.min(len, Math.max(3 * fade, len * 0.45));
+  const pieces: { at: number; from: number; dur: number; swap: boolean }[] = [];
+  let at = 0, lastFrom = -1;
+  while (at < seconds + 2 * fade && pieces.length < 2000) {
+    const dur = minLen + rnd() * (len - minLen);
+    let from = rnd() * (len - dur);
+    if (lastFrom >= 0 && Math.abs(from - lastFrom) < len * 0.15 && len - dur > len * 0.3) from = (from + len * 0.37) % (len - dur); // not the same piece again
+    pieces.push({ at, from, dur, swap: rnd() < 0.5 });
+    lastFrom = from; at += dur - fade;
+  }
+  return { fade, pieces };
+}
+
+/**
+ * Non-repeating bed: the clip's steady part re-sequenced from random pieces (see bedPieces) into a seamless loop of
+ * up to 10 minutes. A 2-9 hour video then repeats only every 10 minutes, and never with an audible pattern.
+ */
+export async function shuffledBed(input: string, out: string, total: number, seed: number) {
+  const { start, end } = await steadyPart(input, out);
+  const len = end - start;
+  const bank = Math.max(10, Math.min(total, 600));
+  const { fade, pieces } = bedPieces(len, bank, seed);
+  const f = fade.toFixed(3);
+  const g: string[] = [`[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=${start.toFixed(3)}:${end.toFixed(3)},asetpts=PTS-STARTPTS,asplit=${pieces.length}${pieces.map((_, k) => `[s${k}]`).join("")}`];
+  pieces.forEach((p, k) => {
+    const ms = Math.round(p.at * 1000);
+    g.push(`[s${k}]atrim=${p.from.toFixed(3)}:${(p.from + p.dur).toFixed(3)},asetpts=PTS-STARTPTS${p.swap ? ",pan=stereo|c0=c1|c1=c0" : ""},afade=t=in:d=${f}:curve=qsin,afade=t=out:st=${(p.dur - fade).toFixed(3)}:d=${f}:curve=qsin,adelay=${ms}|${ms}[p${k}]`);
+  });
+  // skip the first fade (only one piece playing there), then crossfade the end into the start: seamless loop of `bank` s
+  g.push(`${pieces.map((_, k) => `[p${k}]`).join("")}amix=inputs=${pieces.length}:normalize=0:duration=longest,atrim=${f}:${(bank + 2 * fade).toFixed(3)},asetpts=PTS-STARTPTS,asplit[a][b]`);
+  g.push(`[a]atrim=start=${f},asetpts=PTS-STARTPTS[x];[b]atrim=end=${f},asetpts=PTS-STARTPTS[y];[x][y]acrossfade=d=${f}:c1=qsin:c2=qsin[o]`);
+  const script = out + ".graph.txt";
+  fs.writeFileSync(script, g.join(";\n"));
+  try { await ffmpeg(["-i", input, ...(await filterScriptArgs(script)), "-map", "[o]", "-c:a", "pcm_s16le", out + ".part.wav"]); }
+  finally { fs.rmSync(script, { force: true }); }
+  fs.renameSync(out + ".part.wav", out);
+  return { out, seconds: bank, pieces: pieces.length, trimmed: { start, end } };
 }
 
 /**

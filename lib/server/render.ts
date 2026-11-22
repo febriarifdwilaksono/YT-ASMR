@@ -1,21 +1,8 @@
 import fs from "fs";
 import path from "path";
-import { execFile } from "child_process";
-import { promisify } from "util";
-import { ffmpeg, run, encodeArgs, probeDuration, type EncoderPref } from "./media";
-import { masterFilter, DEFAULT_MASTER, type Master } from "@/lib/sound-design";
-import { seamlessBed } from "./audio-loop";
-
-/** ffmpeg 7+ reads a filter graph from a file with "-/filter_complex FILE"; older versions use "-filter_complex_script FILE"
- *  (deprecated in 7, removed later). Detected once from `ffmpeg -version`. */
-let ffmpegMajor: number | null = null;
-async function filterScriptArgs(file: string) {
-  if (ffmpegMajor === null) {
-    try { const { stdout } = await promisify(execFile)("ffmpeg", ["-version"]); ffmpegMajor = Number(stdout.match(/ffmpeg version n?(\d+)/)?.[1] ?? 6); }
-    catch { ffmpegMajor = 6; }
-  }
-  return ffmpegMajor >= 7 ? ["-/filter_complex", file] : ["-filter_complex_script", file];
-}
+import { ffmpeg, run, encodeArgs, probeDuration, filterScriptArgs, type EncoderPref } from "./media";
+import { masterFilter, stereoStage, bedDrift, DEFAULT_MASTER, type Master } from "@/lib/sound-design";
+import { shuffledBed } from "./audio-loop";
 
 export interface RenderInput {
   dir: string; outDir: string; jobId: string;
@@ -84,22 +71,25 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
   fs.writeFileSync(list, parts.map((f) => `file '${f.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n"));
   // (the pieces are joined straight into the final file at the mux step: no extra multi-GB video.mp4 copy on disk)
 
-  // 2) audio: looped beds + randomly timed / panned triggers (+ optional whisper) → loudnorm -14 LUFS
+  // 2) audio: non-repeating beds (slow natural intensity drift) + randomly timed / placed triggers (+ optional whisper)
   const inputs: string[] = [];
   const graph: string[] = [];
   const mix: string[] = [];
+  const M = r.master ?? DEFAULT_MASTER;
+  const seed = r.jobId.split("").reduce((a, c) => a + c.charCodeAt(0), 7);
   let idx = 0;
   for (const [k, b] of r.beds.entries()) {
-    // AI ambience clips fade in/out: loop only their steady middle, end crossfaded into start (no dips at each repeat)
-    const unit = path.join(r.dir, `bedloop_${k}.wav`);
+    // a short AI clip looped for hours repeats the same drops every few seconds: rebuild it from random pieces
+    // into a seamless loop of up to 10 minutes (the way a real recording never repeats)
+    const unit = path.join(r.dir, `bedbank_${k}.wav`);
     if (!(fs.existsSync(unit) && fs.statSync(unit).size > 0)) {
-      const u = await seamlessBed(b.file, unit);
-      log(`audio     → bed ${k + 1}: steady ${u.trimmed.start.toFixed(1)}-${u.trimmed.end.toFixed(1)}s → ${u.seconds.toFixed(1)}s seamless loop`);
+      const u = await shuffledBed(b.file, unit, total, seed + k * 101);
+      log(`audio     → bed ${k + 1}: steady ${u.trimmed.start.toFixed(1)}-${u.trimmed.end.toFixed(1)}s → ${u.pieces} random pieces, ${Math.round(u.seconds)}s non-repeating loop`);
     }
     inputs.push("-stream_loop", "-1", "-i", unit);
-    graph.push(`[${idx}:a]atrim=0:${total},aformat=channel_layouts=stereo,volume=${b.db}dB[b${idx}]`); mix.push(`[b${idx}]`); idx++;
+    graph.push(`[${idx}:a]atrim=0:${total},aformat=channel_layouts=stereo,volume=${b.db}dB${bedDrift(M.drift, seed + k * 31)}[b${idx}]`); mix.push(`[b${idx}]`); idx++;
   }
-  const rand = rng(r.jobId.split("").reduce((a, c) => a + c.charCodeAt(0), 7));
+  const rand = rng(seed);
   // separate stream for per-hit variation, so trigger timing of earlier renders stays the same
   const vary = rng(r.jobId.split("").reduce((a, c) => a + c.charCodeAt(0), 11));
   for (const t of r.triggers) {
@@ -111,42 +101,45 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     inputs.push("-i", t.file);
     const src = idx++;
     graph.push(`[${src}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${t.db}dB,asplit=${times.length}${times.map((_, k) => `[t${src}_${k}]`).join("")}`);
-    const farShare = (r.master ?? DEFAULT_MASTER).farShare;
     times.forEach((at, k) => {
-      const p = t.pan ? rand() : 0.5;
-      const ms = Math.round(at * 1000);
-      // distance cue: some hits sit far away (air absorption = fewer highs, quieter), the rest stay close and crisp
-      const far = rand() < farShare;
+      // distance cue: some hits sit far away (air absorption = fewer highs, quieter, nearer the middle), the rest close and crisp
+      const far = rand() < M.farShare;
       const dist = far ? `,lowpass=f=${Math.round(3500 + rand() * 3000)},volume=-${(3 + rand() * 4).toFixed(1)}dB` : "";
       // every hit a little different (one clip replayed for hours must not sound copy-pasted): pitch ±5%, level ±2.5 dB
       const pitch = 0.95 + vary() * 0.1, lvl = (vary() * 5 - 2.5).toFixed(1);
       const hit = `asetrate=${Math.round(48000 * pitch)},aresample=48000,volume=${lvl}dB,`;
-      graph.push(`[t${src}_${k}]${hit}pan=stereo|c0=${(1.6 * (1 - p)).toFixed(2)}*c0|c1=${(1.6 * p).toFixed(2)}*c1${dist},adelay=${ms}|${ms}[o${src}_${k}]`);
+      const place = hitPlacement(t.pan ? rand() : 0.5, far);
+      const s0 = Math.round(at * 48000);
+      graph.push(`[t${src}_${k}]${hit}pan=stereo|c0=${place.gl}*c0|c1=${place.gr}*c1${dist},adelay=${s0 + place.dl}S|${s0 + place.dr}S[o${src}_${k}]`);
       mix.push(`[o${src}_${k}]`);
     });
-    log(`ffmpeg    → trigger placed ×${times.length} (random interval ${min}-${max}s, each hit varied in pitch/level${t.pan ? "/pan" : ""})`);
+    log(`ffmpeg    → trigger placed ×${times.length} (random interval ${min}-${max}s, each hit varied in pitch/level${t.pan ? ", placed left/right by level + time difference" : ""})`);
   }
   if (r.whisper) {
     inputs.push("-i", r.whisper);
     graph.push(`[${idx}:a]aformat=channel_layouts=stereo,adelay=4000|4000[w]`); mix.push("[w]"); idx++;
   }
-  // mastering: rumble high-pass, de-harsh EQ, optional warmth low-pass, stereo width (loudness/true-peak below)
-  const master = masterFilter(r.master ?? DEFAULT_MASTER);
-  graph.push(`${mix.join("")}amix=inputs=${mix.length}:duration=longest:normalize=0,atrim=0:${total},${master}[aout]`);
-  log(`master    → ${master.replace(/,/g, " · ")}`);
+  // mastering: rumble high-pass, de-harsh EQ, optional warmth low-pass, then stereo like a real field recording:
+  // bass mono (below 150 Hz both ears hear the same), highs decorrelated and wide
+  const master = masterFilter(M);
+  graph.push(`${mix.join("")}amix=inputs=${mix.length}:duration=longest:normalize=0,atrim=0:${total},${master}[pre]`);
+  graph.push(stereoStage(M, "pre", "aout"));
+  log(`master    → ${master.replace(/,/g, " · ")} · bass mono <150 Hz${M.width >= 1.15 ? " · highs decorrelated" : ""}${M.width !== 1 ? ` · width ${M.width}` : ""}`);
   const fc = path.join(r.dir, "audio_graph.txt");
   fs.writeFileSync(fc, graph.join(";\n"));
   const mixed = path.join(r.dir, "mix.flac");
   log(`ffmpeg    → mixing ${mix.length} audio streams`);
   await ffmpeg([...inputs, ...(await filterScriptArgs(fc)), "-map", "[aout]", "-ar", "48000", mixed]);
-  // two-pass EBU R128: measure, then apply linear normalization to hit -14 LUFS precisely
-  const target = "I=-14:TP=-1.5:LRA=11";
+  // loudness: measure (EBU R128), then ONE linear gain to -14 LUFS. No compression: the natural difference between
+  // quiet moments and loud events stays (real recordings have it). Only rare peaks above -2 dBFS are caught by a
+  // limiter, at most 6 dB of it; if more would be needed the video stays a little quieter instead of being squashed.
   let stats = "";
-  await run("ffmpeg", ["-hide_banner", "-protocol_whitelist", "file,pipe", "-i", mixed, "-af", `loudnorm=${target}:print_format=json`, "-f", "null", "-"], (l) => { stats += l; });
+  await run("ffmpeg", ["-hide_banner", "-protocol_whitelist", "file,pipe", "-i", mixed, "-af", "loudnorm=I=-14:TP=-1.5:LRA=20:print_format=json", "-f", "null", "-"], (l) => { stats += l; });
   const m = JSON.parse(stats.slice(stats.lastIndexOf("{"), stats.lastIndexOf("}") + 1));
-  log(`ffmpeg    → measured ${m.input_i} LUFS → normalizing to -14 LUFS (2-pass)`);
+  const lg = loudnessGain(Number(m.input_i), Number(m.input_tp));
+  log(`ffmpeg    → measured ${m.input_i} LUFS, range ${m.input_lra} LU, peak ${m.input_tp} dBTP → gain ${lg.gain.toFixed(1)} dB${lg.limit ? `, limiter on peaks (≤${lg.over.toFixed(1)} dB)` : ""}, natural dynamics kept`);
   const audio = path.join(r.dir, "audio.m4a");
-  await ffmpeg(["-i", mixed, "-af", `loudnorm=${target}:measured_I=${m.input_i}:measured_TP=${m.input_tp}:measured_LRA=${m.input_lra}:measured_thresh=${m.input_thresh}:offset=${m.target_offset}:linear=true,aresample=48000`, "-c:a", "aac", "-b:a", "384k", audio]); // YouTube recommends AAC-LC 384 kbps stereo, 48 kHz
+  await ffmpeg(["-i", mixed, "-af", `volume=${lg.gain.toFixed(2)}dB${lg.limit ? ",alimiter=limit=0.794:attack=5:release=200:level=false:latency=true" : ""},aresample=48000`, "-c:a", "aac", "-b:a", "384k", audio]); // YouTube recommends AAC-LC 384 kbps stereo, 48 kHz
   progress(80);
 
   // 3) mux
@@ -172,4 +165,25 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
   for (const f of [mixed, audio]) fs.rmSync(f, { force: true });
   progress(100);
   return { final, thumb, shorts, total };
+}
+
+/**
+ * Where one trigger hit sits, like a real sound source reaching two ears: constant-power level difference plus a
+ * small time difference (up to ~0.3 ms on the far ear). Never hard left/right (a real sound always reaches both
+ * ears); far hits stay nearer the middle. `p` 0 = left, 1 = right. Delays in samples at 48 kHz.
+ */
+export function hitPlacement(p: number, far = false) {
+  const q = 0.5 + (Math.min(1, Math.max(0, p)) - 0.5) * (far ? 0.3 : 0.6);
+  const th = (q * Math.PI) / 2;
+  const itd = Math.round(Math.abs(q - 0.5) * 2 * 0.00045 * 48000);
+  return { gl: +(Math.SQRT2 * Math.cos(th)).toFixed(3), gr: +(Math.SQRT2 * Math.sin(th)).toFixed(3), dl: q > 0.5 ? itd : 0, dr: q < 0.5 ? itd : 0 };
+}
+
+/** One linear gain to -14 LUFS; limiter only for peaks above -2 dBFS, and never more than 6 dB of it. */
+export function loudnessGain(inputI: number, inputTp: number, target = -14, ceiling = -2, maxLimit = 6) {
+  if (!isFinite(inputI) || inputI < -70) return { gain: 0, limit: false, over: 0 };
+  let gain = target - inputI;
+  let over = (isFinite(inputTp) ? inputTp : -1) + gain - ceiling;
+  if (over > maxLimit) { gain -= over - maxLimit; over = maxLimit; }
+  return { gain, limit: over > 0, over: Math.max(0, over) };
 }

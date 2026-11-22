@@ -21,7 +21,7 @@ describe("sound design", () => {
 
   it("uses one-shot language for triggers and stays within the limit", () => {
     const t = enhanceSoundPrompt("two hollow bamboo stems knocking together, 6-10 m away in the forest", "Rain Sounds", "trigger");
-    expect(t).toMatch(/single sound with a natural decay/);
+    expect(t).toMatch(/one single natural event with uneven texture and a natural decay/);
     expect(t).not.toMatch(/seamless|6-10 m/);
     expect(enhanceSoundPrompt("x".repeat(470), "Rain Sounds", "bed").length).toBeLessThanOrEqual(SOUND_PROMPT_MAX);
   });
@@ -96,5 +96,62 @@ describe("video duration 1-9 hours", () => {
   });
   it("falls back to 2 hours for anything else", () => {
     for (const v of [0, 30, 90, 600, -60, "x", undefined]) expect(videoDurationMin(v)).toBe(120);
+  });
+});
+
+import { stereoStage, bedDrift } from "@/lib/sound-design";
+import { bedPieces } from "@/lib/server/audio-loop";
+import { hitPlacement, loudnessGain } from "@/lib/server/render";
+describe("field-recording realism", () => {
+  it("rebuilds a bed from random pieces that cover the whole loop without repeating in a row", () => {
+    const { fade, pieces } = bedPieces(18, 600, 42);
+    expect(pieces[0].at).toBe(0);
+    const last = pieces[pieces.length - 1];
+    expect(last.at + last.dur).toBeGreaterThanOrEqual(600 + 2 * fade);
+    for (const [k, p] of pieces.entries()) {
+      expect(p.from).toBeGreaterThanOrEqual(0);
+      expect(p.from + p.dur).toBeLessThanOrEqual(18 + 1e-9);
+      expect(p.dur).toBeGreaterThan(2 * fade);
+      if (k) expect(p.at).toBeCloseTo(pieces[k - 1].at + pieces[k - 1].dur - fade, 6); // equal-power overlap = no dips
+    }
+    for (let k = 1; k < pieces.length; k++) expect(Math.abs(pieces[k].from - pieces[k - 1].from) > 0.01 || pieces[k].swap !== pieces[k - 1].swap).toBe(true);
+    expect(pieces.some((p) => p.swap) && pieces.some((p) => !p.swap)).toBe(true);
+    expect(bedPieces(18, 600, 42)).toEqual(bedPieces(18, 600, 42)); // same job = same bed
+  });
+  it("handles very short clips", () => {
+    const { pieces } = bedPieces(3, 60, 1);
+    expect(pieces.every((p) => p.from >= 0 && p.from + p.dur <= 3 + 1e-9)).toBe(true);
+  });
+  it("places hits like a real source: never hard left/right, small time difference, far hits nearer the middle", () => {
+    const c = hitPlacement(0.5);
+    expect(c.gl).toBeCloseTo(1, 2); expect(c.gr).toBeCloseTo(1, 2); expect(c.dl + c.dr).toBe(0);
+    const l = hitPlacement(0), r = hitPlacement(1);
+    expect(l.gr).toBeGreaterThan(0.4); expect(r.gl).toBeGreaterThan(0.4);
+    expect(l.dr).toBeGreaterThan(0); expect(l.dr).toBeLessThanOrEqual(22); expect(r.dl).toBe(l.dr);
+    expect(hitPlacement(0, true).gr).toBeGreaterThan(l.gr);
+    expect(l.gl ** 2 + l.gr ** 2).toBeCloseTo(2, 2); // constant power
+  });
+  it("normalizes loudness with one gain and at most 6 dB of peak limiting", () => {
+    expect(loudnessGain(-20, -8)).toEqual({ gain: 6, limit: false, over: 0 });
+    const a = loudnessGain(-20, -3);
+    expect(a.gain).toBe(6); expect(a.limit).toBe(true); expect(a.over).toBeCloseTo(7 - 2 + 1 - 1, 5);
+    const b = loudnessGain(-24, 0);
+    expect(b.over).toBe(6); expect(b.gain).toBeCloseTo(10 - 6, 5);
+    expect(loudnessGain(-Infinity, -Infinity).gain).toBe(0);
+  });
+  it("keeps bass mono and decorrelates the highs only for wide niches", () => {
+    const wide = stereoStage(masterFor("Rain Sounds"), "pre", "aout");
+    expect(wide).toMatch(/acrossover=split='150 2500'/);
+    expect(wide).toMatch(/c0=0.5\*c0\+0.5\*c1/);
+    expect(wide).toMatch(/adecorrelate/);
+    expect(wide).toMatch(/\[aout\]$/);
+    const w = stereoStage(masterFor("Ear-to-Ear Whispering"), "pre", "aout");
+    expect(w).not.toMatch(/adecorrelate|extrastereo/);
+  });
+  it("lets beds rise and fall slowly only where the niche allows it", () => {
+    expect(bedDrift(0, 5)).toBe("");
+    expect(bedDrift(2, 5)).toMatch(/^,volume=eval=frame:volume='pow\(10,2\*/);
+    expect(bedDrift(2, 5)).not.toBe(bedDrift(2, 6));
+    expect(masterFor("Brown Noise for Sleep").drift).toBe(0);
   });
 });
