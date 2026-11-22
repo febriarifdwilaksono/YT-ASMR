@@ -15,7 +15,7 @@ export async function GET(req: NextRequest) {
     if (!s.googleClientId || !s.googleClientSecret) return NextResponse.redirect(`${appUrl(req)}/?view=settings&yt=missing_client`);
     const q = new URLSearchParams({
       client_id: s.googleClientId, redirect_uri: `${appUrl(req)}/api/youtube/callback`, response_type: "code",
-      scope: ["youtube.upload", "youtube.readonly", "yt-analytics.readonly", "yt-analytics-monetary.readonly"].map((s) => `https://www.googleapis.com/auth/${s}`).join(" "),
+      scope: ["youtube.upload", "youtube.readonly", "youtube.force-ssl", "yt-analytics.readonly", "yt-analytics-monetary.readonly"].map((s) => `https://www.googleapis.com/auth/${s}`).join(" "),
       access_type: "offline", prompt: "consent select_account", include_granted_scopes: "true",
       state: sign({ ws, channel, uid: user.id }, 600),
     });

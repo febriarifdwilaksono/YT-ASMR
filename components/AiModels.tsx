@@ -18,11 +18,13 @@ const TASKS = [
 ];
 // rough multiplier on output tokens: higher effort = more thinking tokens
 const EFFORT_X: Record<string, number> = { low: 0.6, medium: 1, high: 1.8 };
-const MOD: { m: Modality; label: string; icon: typeof ImageIcon; unitNote: string }[] = [
-  { m: "image", label: "Image (keyframes & thumbnail)", icon: ImageIcon, unitNote: "per image" },
-  { m: "video", label: "Image → video (scene loops)", icon: Film, unitNote: "per clip" },
-  { m: "sound", label: "Sound (ambient beds & triggers)", icon: AudioLines, unitNote: "per request" },
-  { m: "music", label: "Music (music-based niches)", icon: Music, unitNote: "per song" },
+// sel = which selection slot the card sets; m = which models it lists (the thumbnail slot lists image models)
+const MOD: { sel: keyof KieSelection; m: Modality; label: string; icon: typeof ImageIcon; unitNote: string }[] = [
+  { sel: "image", m: "image", label: "Image (scene keyframes)", icon: ImageIcon, unitNote: "per image" },
+  { sel: "thumb", m: "image", label: "Thumbnail picture (one per video: worth a premium model)", icon: ImageIcon, unitNote: "per image" },
+  { sel: "video", m: "video", label: "Image → video (scene loops)", icon: Film, unitNote: "per clip" },
+  { sel: "sound", m: "sound", label: "Sound (ambient beds & triggers)", icon: AudioLines, unitNote: "per request" },
+  { sel: "music", m: "music", label: "Music (music-based niches)", icon: Music, unitNote: "per song" },
 ];
 const TIER_LABEL = { budget: "Budget", balanced: "Balanced", premium: "Premium" };
 const usd = (n: number | null) => (n == null ? "price unknown" : n < 0.01 ? `$${n.toFixed(4)}` : `$${n.toFixed(3)}`);
@@ -33,7 +35,7 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
   if (!s) return null;
   const sel = { ...DEFAULT_SELECTION, ...(s.kieModels || {}) };
   const prices = s.kiePrices || {};
-  const choose = async (m: Modality, key: string) => { setS({ ...s, kieModels: { ...sel, [m]: key } }); setS(await post<S>("/api/settings", { kieModels: { [m]: key } }, "PUT")); };
+  const choose = async (slot: keyof KieSelection, key: string) => { setS({ ...s, kieModels: { ...sel, [slot]: key } }); setS(await post<S>("/api/settings", { kieModels: { [slot]: key } }, "PUT")); };
   const setPrice = async (key: string, v: string) => setS(await post<S>("/api/settings", { kiePrices: { [key]: v === "" ? null : Number(v) } }, "PUT"));
   const est = estimateVideoCost(sel, 4, 4, prices);
   const est6 = estimateVideoCost(sel, 6, 5, prices);
@@ -90,9 +92,9 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
         <p className="px-5 pb-5 text-[11px] text-white/35">Prices: Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20 per million input / output tokens. Effort = how much the model thinks: higher is better quality but more output tokens. Actual costs are recorded per video in the job.</p>
       </Card>
 
-      {MOD.map(({ m, label, icon: Icon, unitNote }) => (
-        <Card key={m}>
-          <CardHead title={label} sub={`Selected: ${KIE_MODELS.find((x) => x.key === sel[m])?.name}`} right={<Icon className="h-4 w-4 text-white/40" />} />
+      {MOD.map(({ sel: slot, m, label, icon: Icon, unitNote }) => (
+        <Card key={slot}>
+          <CardHead title={label} sub={`Selected: ${KIE_MODELS.find((x) => x.key === sel[slot])?.name}`} right={<Icon className="h-4 w-4 text-white/40" />} />
           <div className="grid gap-3 p-5 lg:grid-cols-3">
             {tierPicks(m, prices).map((t) => (
               <div key={t.tier} className="rounded-xl border border-white/10 bg-white/[.02] p-3">
@@ -100,7 +102,7 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
                 <div className="space-y-2">
                   {t.models.map((x) => {
                     const cost = unitCostUsd(x, prices[x.key], x.clipSeconds ?? 5);
-                    const active = sel[m] === x.key;
+                    const active = sel[slot] === x.key;
                     return (
                       <div key={x.key} className={`rounded-lg border p-3 transition ${active ? "border-indigo-500/60 bg-indigo-500/10" : "border-white/5 bg-white/[.02]"}`}>
                         <div className="flex items-start justify-between gap-2">
@@ -108,7 +110,7 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
                             <p className="text-sm font-medium text-white">{x.name}</p>
                             <p className="font-mono text-xs text-emerald-400">{usd(cost)} <span className="text-white/35">{x.unit === "second" ? "per 5s clip" : unitNote}</span></p>
                           </div>
-                          {canEdit && <button onClick={() => choose(m, x.key)} className={`shrink-0 rounded-md px-2 py-1 text-[11px] ${active ? "bg-indigo-500 text-white" : "border border-white/10 text-white/60 hover:bg-white/5"}`}>{active ? <Check className="h-3.5 w-3.5" /> : "Use"}</button>}
+                          {canEdit && <button onClick={() => choose(slot, x.key)} className={`shrink-0 rounded-md px-2 py-1 text-[11px] ${active ? "bg-indigo-500 text-white" : "border border-white/10 text-white/60 hover:bg-white/5"}`}>{active ? <Check className="h-3.5 w-3.5" /> : "Use"}</button>}
                         </div>
                         <div className="mt-2 flex flex-wrap gap-1">
                           {t.cheapest === x.key && <Badge tone="green">Cheapest</Badge>}

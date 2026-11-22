@@ -3,11 +3,63 @@ import type { Channel } from "@/lib/data";
 export type StepState = "pending" | "running" | "done" | "error";
 export interface Job {
   id: string; workspaceId: string; channelId: string; niche: string; prompt: string;
-  options: { durationMin: number; scenes: number; resolution: "4k" | "1080p"; shorts: boolean; publish: "schedule" | "draft" };
+  options: { durationMin: number; scenes: number; resolution: "4k" | "1080p"; shorts: boolean; publish: "schedule" | "draft"; manual?: ManualAssets;
+    /** "ai" = AI image-to-video clips; "budget" = cheapest AI image + free local camera motion (no video API);
+     *  "hybrid" = scene 1 is an AI video clip (the first impression), the other scenes are AI images + free camera motion;
+     *  "upload" = AI visuals off, every scene uses a video the user uploaded */
+    visual?: "ai" | "budget" | "upload" | "hybrid";
+    /** render engine: auto (GPU for 4K), cpu, amd (AMF), nvidia (NVENC) */
+    encoder?: "auto" | "cpu" | "amd" | "nvidia";
+    /** designed AI thumbnail (default on); off = a graded frame from the video with the same text design */
+    aiThumb?: boolean };
   status: "queued" | "running" | "done" | "error";
   steps: { name: string; state: StepState; progress: number }[];
-  logs: string[]; blueprint?: unknown; output?: { video?: string; thumbnail?: string; shorts?: string[]; youtubeId?: string; storage?: "local" | "s3"; keys?: Record<string, string>; bytes?: number };
+  logs: string[]; blueprint?: unknown; output?: { video?: string; thumbnail?: string; shorts?: string[]; youtubeId?: string; storage?: "local" | "s3"; keys?: Record<string, string>; bytes?: number;
+    /** reused-content risk 0-100 from the originality check */ risk?: number;
+    /** YouTube state as last set by AuraFlow: private (draft), scheduled (private + publishAt) or public */ privacy?: "private" | "public" | "unlisted"; publishAt?: string;
+    /** YouTube ids of the uploaded Shorts (by file name) */ shortIds?: Record<string, string>;
+    /** the video is no longer on YouTube (deleted there); found by the status sync */ youtubeDeleted?: boolean };
+  /** Title/description/tags edited before the AI Director ran; applied on top of its blueprint. */
+  seoOverride?: { title: string; description: string; tags: string[] };
+  /** Who created the job: Studio (default), Autopilot or "make another like this". */
+  source?: "studio" | "autopilot" | "duplicate";
+  /** Set by the Stop button; the worker stops at the next safe point and the job can be resumed. */
+  stopRequested?: boolean;
+  /** kie.ai credits actually spent (balance before minus after each run of this job). */
+  kieCreditsUsed?: number;
+  /** Per-step start/finish times (ms), used for real ETAs. */
+  timing?: Record<string, { start?: number; end?: number }>;
   error?: string; cost: number; createdAt: number; updatedAt: number; worker?: string;
+  /** Resume state: finished assets live in data/work/<id>; this keeps what files alone can't (URLs, in-flight provider tasks). */
+  checkpoint?: JobCheckpoint;
+  /** How many times the job was resumed after an error. */
+  resumes?: number;
+}
+/** User-uploaded assets (ids from /api/uploads) used instead of, or next to, AI generation. */
+export interface ManualAssets {
+  /** scene index → uploaded video or image; other scenes stay AI-generated */
+  scenes?: Record<string, string>;
+  beds?: { id: string; db: number }[];
+  triggers?: { id: string; db: number }[];
+  /** also generate AI layers next to uploaded ones (default: only when none were uploaded) */
+  aiBeds?: boolean;
+  aiTriggers?: boolean;
+}
+export interface JobCheckpoint {
+  /** Keyframe URL per scene (image-to-video needs a URL, not the local file). */
+  keyUrls?: Record<string, string>;
+  /** kie.ai taskId per asset that was submitted but not downloaded yet; a resume polls it instead of paying again. */
+  tasks?: Record<string, string>;
+  /** Rendered output files, so a failed upload does not re-render. */
+  render?: { final: string; thumb: string; shorts: string[]; total: number; key?: string };
+  /** YouTube resumable-upload session, so a Resume continues an interrupted upload instead of starting over. */
+  upload?: { url: string; size: number };
+  /** Upload session of each Short (by file name). */
+  shortUploads?: Record<string, { url: string; size: number }>;
+  /** the designed thumbnail was made (so a resume doesn't pay for a new AI picture) */
+  thumbDone?: boolean;
+  /** where the kept thumbnail picture (<job>_base.jpg) came from: a paid AI image (kept across re-renders) or a video frame */
+  thumbBase?: "ai" | "frame";
 }
 export interface Settings {
   geminiKey?: string; openaiKey?: string; falKey?: string; elevenKey?: string; webhookUrl?: string;
@@ -26,7 +78,7 @@ export interface Settings {
   notify?: NotifySettings;
   previewMode: boolean;
 }
-export type NotifyKind = "job.done" | "job.error" | "insight.critical" | "ypp.ready" | "sync.failed" | "billing.issue";
+export type NotifyKind = "job.done" | "job.error" | "insight.critical" | "ypp.ready" | "sync.failed" | "billing.issue" | "autopilot.paused";
 export interface NotifySettings {
   telegramToken?: string; telegramChatId?: string;
   emails?: string[];
@@ -99,6 +151,8 @@ export interface Store {
   addJob(j: Job): Promise<Job>;
   /** Persist the whole job document (called often while a job runs). */
   saveJob(j: Job): Promise<void>;
+  /** Remove a job record for good. */
+  deleteJob(id: string): Promise<void>;
   /** Atomically take the oldest queued job for this worker, or null. Safe across many servers. */
   claimJob(worker: string, opts?: { excludeWorkspaces?: string[]; priorityWorkspaces?: string[] }): Promise<Job | null>;
   /** Running job count per workspace (for per-plan parallelism limits). */
@@ -107,6 +161,8 @@ export interface Store {
   queuedWorkspaces(): Promise<string[]>;
   /** Jobs left "running" by a crashed worker (no update for `staleMs`) are marked failed. */
   failStaleJobs(staleMs: number): Promise<number>;
+  /** After a restart: jobs this machine was running under an older process go back to the queue (they resume from their checkpoint). */
+  requeueOrphans(host: string, workerId: string): Promise<string[]>;
   addNotification(n: Notification): Promise<void>;
   notifications(ws: string, limit?: number): Promise<Notification[]>;
   /** True if a notification with this dedupe key was created after `since` (ms epoch). */

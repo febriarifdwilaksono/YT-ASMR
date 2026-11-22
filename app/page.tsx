@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, post, setWorkspace } from "@/lib/api";
 import { LogOut, LayoutDashboard, Tv, Sparkles, ListVideo, TrendingUp, Settings as Cog, ChevronsLeft, ChevronsUpDown, Search, Menu, X, Waves } from "lucide-react";
 import Overview from "@/components/Overview";
+import EngineStatus from "@/components/EngineStatus";
 import Channels from "@/components/Channels";
 import Studio from "@/components/Studio";
 import { Queue, Growth, Settings } from "@/components/Others";
@@ -152,7 +153,7 @@ export default function App() {
 
       {!collapsed && (
         <div className="m-3 space-y-3 rounded-xl border border-white/10 bg-white/[.02] p-3">
-          <div className="flex items-center gap-2 text-xs"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" /></span>FFmpeg Engine: <span className="text-emerald-400">Online</span></div>
+          <EngineStatus />
           {ws.id && <UsageWidget key={ws.id + view} workspaceId={ws.id} go={() => { setSettingsTab("Billing & Usage"); setView("settings"); }} />}
         </div>
       )}
@@ -168,7 +169,7 @@ export default function App() {
         <header className="relative z-30 flex h-16 shrink-0 items-center gap-3 border-b border-white/10 bg-obsidian/70 px-4 backdrop-blur-xl md:px-6">
           <button onClick={() => setMobile(true)} className="rounded-lg p-1.5 text-white/60 lg:hidden"><Menu className="h-5 w-5" /></button>
           <div className="min-w-0"><h2 className="truncate text-base font-semibold">{TITLES[view]}</h2><p className="hidden text-[11px] text-white/40 sm:block">{ws.name}{(view === "studio" || view === "growth") && channel ? ` · ${channel.name}` : ""}</p></div>
-          <div className="ml-auto hidden max-w-xs flex-1 items-center gap-2 rounded-lg border border-white/10 bg-white/[.03] px-3 py-1.5 md:flex"><Search className="h-3.5 w-3.5 text-white/35" /><input placeholder="Search videos, channels, niches…" className="w-full bg-transparent text-xs outline-none placeholder:text-white/30" /><kbd className="font-mono text-[10px] text-white/30">⌘K</kbd></div>
+
           <NotificationBell workspaceId={ws.id} go={(v) => { if (v.startsWith("settings:")) { setSettingsTab(v.split(":")[1]); setView("settings"); } else go(v); }} />
           <div className="relative">
             <button onClick={() => setMenu(!menu)} className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-indigo-500 to-violet-600 text-xs font-semibold">{(me?.name || "?")[0].toUpperCase()}</button>

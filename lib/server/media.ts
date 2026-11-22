@@ -1,16 +1,73 @@
 import fs from "fs";
 import path from "path";
 import { spawn } from "child_process";
+import { trackChild } from "./job-context";
 
 export const run = (bin: string, args: string[], onLine?: (l: string) => void) =>
   new Promise<void>((res, rej) => {
     const p = spawn(bin, args);
+    trackChild(p); // Stop button ends it
     let tail = "";
     p.stderr.on("data", (d) => { const s = d.toString(); tail = (tail + s).slice(-2000); onLine?.(s); });
     p.on("error", rej);
     p.on("close", (code) => (code === 0 ? res() : rej(new Error(`${bin} exited ${code}: ${tail.split("\n").slice(-4).join(" ")}`))));
   });
 export const ffmpeg = (args: string[], onLine?: (l: string) => void) => run("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...args], onLine);
+
+/* ---------- video encoder: CPU (libx264), AMD GPU (AMF), NVIDIA GPU (NVENC), Intel (QSV) ---------- */
+type GpuEncoder = "h264_nvenc" | "h264_amf" | "h264_qsv";
+export type EncoderPref = "auto" | "cpu" | "amd" | "nvidia";
+const PREF_TO: Record<"amd" | "nvidia", GpuEncoder> = { amd: "h264_amf", nvidia: "h264_nvenc" };
+const probes = new Map<GpuEncoder, Promise<boolean>>();
+/** Whether a hardware encoder actually works on this machine (driver + GPU present). Probed once per encoder. */
+export function encoderWorks(e: GpuEncoder) {
+  // a failed probe is forgotten after a minute (driver busy / waking up), a working one is remembered
+  if (!probes.has(e)) probes.set(e, ffmpeg(["-f", "lavfi", "-i", "color=c=black:s=256x144:d=0.5:r=24", "-pix_fmt", "yuv420p", "-c:v", e, "-f", "null", "-"]).then(() => true, () => { setTimeout(() => probes.delete(e), 60e3); return false; }));
+  return probes.get(e)!;
+}
+/** Which render engines this machine can use (for the Studio selector). */
+export async function availableEncoders() {
+  const [amd, nvidia, intel] = await Promise.all([encoderWorks("h264_amf"), encoderWorks("h264_nvenc"), encoderWorks("h264_qsv")]);
+  return { cpu: true, amd, nvidia, intel };
+}
+/** First working GPU encoder (NVIDIA, AMD, Intel). */
+export async function detectGpuEncoder(): Promise<GpuEncoder | null> {
+  for (const e of ["h264_nvenc", "h264_amf", "h264_qsv"] as GpuEncoder[]) if (await encoderWorks(e)) return e;
+  return null;
+}
+const GPU_ARGS: Record<GpuEncoder, (q: number) => string[]> = {
+  h264_amf: (q) => ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cqp", "-qp_i", String(q), "-qp_p", String(q + 2)],
+  h264_nvenc: (q) => ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", String(q + 1), "-b:v", "0"],
+  h264_qsv: (q) => ["-c:v", "h264_qsv", "-global_quality", String(q + 1)],
+};
+/**
+ * Encoder args. pref (per job) wins over RENDER_ENCODER (env). auto = GPU for 4K, CPU for <=1080p (measured faster);
+ * cpu = libx264; amd / nvidia = that GPU, falling back to CPU if it isn't available.
+ */
+export async function encodeArgs(width: number, q = 20, pref?: EncoderPref, cpuPreset?: string) {
+  const mode = (pref || process.env.RENDER_ENCODER || "auto").toLowerCase();
+  const cpu = ["-c:v", "libx264", "-preset", cpuPreset || (width > 2000 ? "medium" : "veryfast"), "-crf", String(q)];
+  const onCpu = (note?: string) => ({ name: "libx264", args: cpu, cpu, note });
+  if (mode === "cpu") return onCpu();
+  if (mode === "amd" || mode === "nvidia") {
+    const e = PREF_TO[mode];
+    return (await encoderWorks(e)) ? { name: e as string, args: GPU_ARGS[e](q), cpu, note: undefined } : onCpu(`${mode.toUpperCase()} GPU encoder not available on this machine, using CPU`);
+  }
+  const g = await detectGpuEncoder();
+  if (!g || (mode !== "gpu" && width <= 2000)) return onCpu();
+  return { name: g as string, args: GPU_ARGS[g](q), cpu, note: undefined };
+}
+/** Run an encode with the chosen encoder; if the GPU encoder fails, redo it on the CPU. Returns the encoder used. */
+export async function ffmpegEncode(pre: string[], post: string[], width: number, log?: (m: string) => void, q = 20, pref?: EncoderPref) {
+  const e = await encodeArgs(width, q, pref);
+  try { await ffmpeg([...pre, ...e.args, ...post]); return e.name; }
+  catch (err) {
+    if (e.name === "libx264") throw err;
+    log?.(`encoder   ⚠ ${e.name} failed (${(err as Error).message.slice(0, 120)}), retrying on CPU`);
+    await ffmpeg([...pre, ...e.cpu, ...post]);
+    return "libx264";
+  }
+}
 
 async function download(url: string, out: string) {
   const r = await fetch(url);
@@ -46,6 +103,72 @@ export async function makeKeyframe(prompt: string, i: number, dir: string, falKe
   const [a, b] = PALETTES[i % PALETTES.length];
   await ffmpeg(["-f", "lavfi", "-i", `gradients=s=1280x720:c0=${a}:c1=${b}:n=2:seed=${i + 3}`, "-frames:v", "1", out]);
   return { file: out, url: "" };
+}
+
+/** Duration of a media file in seconds (ffprobe), or 0 if it can't be read. */
+export async function probeDuration(file: string): Promise<number> {
+  const out = await new Promise<string>((res) => {
+    const p = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
+    let o = "";
+    p.stdout.on("data", (d) => { o += d.toString(); });
+    p.on("error", () => res(""));
+    p.on("close", () => res(o));
+  });
+  const d = parseFloat(out.trim());
+  return isFinite(d) ? d : 0;
+}
+
+/** Length of the video stream itself (an uploaded clip can carry a longer audio track than picture). */
+export async function probeVideoDuration(file: string): Promise<number> {
+  const out = await new Promise<string>((res) => {
+    const p = spawn("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration,nb_frames,r_frame_rate", "-of", "json", file]);
+    let o = "";
+    p.stdout.on("data", (d) => { o += d.toString(); });
+    p.on("error", () => res(""));
+    p.on("close", () => res(o));
+  });
+  try {
+    const s = JSON.parse(out).streams?.[0] || {};
+    const d = parseFloat(s.duration);
+    if (isFinite(d) && d > 0) return d;
+    const [n, den] = String(s.r_frame_rate || "0/1").split("/").map(Number);
+    if (Number(s.nb_frames) > 0 && n > 0) return Number(s.nb_frames) / (n / (den || 1));
+  } catch { /* fall through */ }
+  return probeDuration(file);
+}
+
+/** ffmpeg writes to a temp name and the file is renamed when complete, so a crash never leaves a half file that looks done. */
+async function atomicOut(out: string, make: (tmp: string) => Promise<unknown>) {
+  const tmp = out.replace(/(\.\w+)$/, ".part$1"); // clip_0.mp4 → clip_0.part.mp4 (keeps the extension ffmpeg needs)
+  if (tmp === out) throw new Error(`atomicOut: no file extension in ${out}`);
+  await make(tmp);
+  fs.renameSync(tmp, out);
+}
+
+/**
+ * Make a short clip loop seamlessly: its last second is crossfaded into its first second, so when the renderer
+ * repeats it (hundreds of times for a 1-2 hour video) there is no visible jump. Output is (length - fade) seconds.
+ */
+export async function seamlessLoop(input: string, out: string) {
+  const L = await probeVideoDuration(input);
+  if (L < 2) { await atomicOut(out, (tmp) => ffmpeg(["-i", input, "-an", "-vf", "fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp])); return { out, seconds: L }; }
+  const F = Math.min(1, L / 4);
+  await atomicOut(out, (tmp) => ffmpeg(["-i", input, "-an", "-filter_complex",
+    `[0:v]fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p,split=2[a][b];[a]trim=start=${F},setpts=PTS-STARTPTS[main];[b]trim=start=0:end=${F},setpts=PTS-STARTPTS[head];[main][head]xfade=transition=fade:duration=${F}:offset=${(L - 2 * F).toFixed(3)}[v]`,
+    "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp]));
+  return { out, seconds: L - F };
+}
+
+/**
+ * Free "camera" motion for a still image: slow zoom + drift on a sine cycle that returns exactly to its start
+ * after 20 s, so the renderer can loop it for hours without a visible seam. No API cost.
+ */
+export async function stillToLoop(image: string, out: string, width = 1920, height = 1080, pref?: EncoderPref) {
+  const T = 480; // frames = 20 s at 24 fps, one full sine period
+  await atomicOut(out, (tmp) => ffmpegEncode(["-loop", "1", "-i", image,
+    "-vf", `scale=${width * 2}:-2,zoompan=z='1.07+0.035*sin(2*PI*on/${T})':x='(iw-iw/zoom)/2+(iw/zoom)*0.012*sin(2*PI*on/${T})':y='(ih-ih/zoom)/2+(ih/zoom)*0.008*cos(2*PI*on/${T})':d=1:s=${width}x${height}:fps=24,format=yuv420p`,
+    "-frames:v", String(T)], [tmp], width, undefined, 18, pref));
+  return out;
 }
 
 export async function makeClip(motion: string, key: { file: string; url: string }, i: number, dir: string, falKey: string | undefined, model: string, log: (m: string) => void) {

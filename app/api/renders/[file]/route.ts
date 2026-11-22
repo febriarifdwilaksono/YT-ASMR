@@ -34,6 +34,7 @@ export async function GET(req: NextRequest, { params }: { params: { file: string
   if (range) {
     const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
     const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
+    if (start > end || start >= size) return new Response(null, { status: 416, headers: { "Content-Range": `bytes */${size}` } }); // unsatisfiable range
     return new Response(stream(start, end), { status: 206, headers: { ...base, "Content-Range": `bytes ${start}-${end}/${size}`, "Content-Length": String(end - start + 1) } });
   }
   return new Response(stream(0, size - 1), { headers: { ...base, "Content-Length": String(size), "Cache-Control": "private, max-age=3600" } });

@@ -34,3 +34,11 @@ describe("Meta Muse Image in the catalog", () => {
     expect(tierPicks("image").find((t) => t.tier === "budget")!.cheapest).toBe("z-image");
   });
 });
+
+import { estimateVideoCost as est2 } from "@/lib/kie-catalog";
+import { it as it2, expect as expect2 } from "vitest";
+it2("budget visuals buy no clips and use the cheapest image", () => {
+  const b = est2({ image: "nano-banana-pro", video: "kling-3-0" }, 4, 0, {}, true);
+  expect2(b.parts.clips).toBe(0);
+  expect2(b.parts.keyframes!).toBeLessThan(0.02);
+});

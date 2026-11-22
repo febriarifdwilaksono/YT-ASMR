@@ -7,12 +7,20 @@ import { defaultSettings, type Job, type Role, type Settings, type Store, type U
 interface DB { tokens: AuthToken[]; billing: Record<string, Billing>; stripeEvents: string[]; notifications: Notification[]; users: User[]; memberships: { userId: string; workspaceId: string; role: Role }[]; workspaces: Workspace[]; channels: WsChannel[]; jobs: Job[]; settings: Record<string, Settings> }
 
 const FILE = path.join(process.cwd(), "data", "db.json");
-const g = globalThis as unknown as { __db?: DB };
+const g = globalThis as unknown as { __db?: DB; __dbTimer?: NodeJS.Timeout | null; __dbHooks?: boolean; __dbBak?: number };
 
 function load(): DB {
   if (g.__db) return g.__db;
-  if (fs.existsSync(FILE)) g.__db = JSON.parse(fs.readFileSync(FILE, "utf8"));
-  else {
+  if (fs.existsSync(FILE)) {
+    try { g.__db = JSON.parse(fs.readFileSync(FILE, "utf8")); }
+    catch (e) {
+      // a damaged file (e.g. power loss on an old version): fall back to the last good backup instead of failing every request
+      if (!fs.existsSync(FILE + ".bak")) throw e;
+      console.error("[db] data/db.json is damaged (" + (e as Error).message + "), loading data/db.json.bak");
+      fs.copyFileSync(FILE, FILE + ".damaged-" + Date.now());
+      g.__db = JSON.parse(fs.readFileSync(FILE + ".bak", "utf8"));
+    }
+  } else {
     // A fresh install starts empty (ensureSeed creates "My Studio"); DEMO_DATA=1 loads the sample channels instead.
     const demo = process.env.DEMO_DATA === "1";
     g.__db = { tokens: [], billing: {}, stripeEvents: [], notifications: [], users: [], memberships: [],
@@ -22,10 +30,30 @@ function load(): DB {
   d.users ||= []; d.memberships ||= []; d.notifications ||= []; d.billing ||= {}; d.stripeEvents ||= []; d.tokens ||= [];
   return d;
 }
-let timer: NodeJS.Timeout | null = null;
+/**
+ * Crash-safe write: the JSON goes to a temp file, is flushed to disk, then renamed over db.json (an atomic replace), so
+ * a power cut or a killed process never leaves a half-written database. A copy of the previous good file is kept as
+ * db.json.bak (refreshed at most every 10 minutes).
+ */
+function writeNow() {
+  if (g.__dbTimer) { clearTimeout(g.__dbTimer); g.__dbTimer = null; }
+  if (!g.__db) return;
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  if (fs.existsSync(FILE) && Date.now() - (g.__dbBak || 0) > 10 * 60e3) { try { fs.copyFileSync(FILE, FILE + ".bak"); g.__dbBak = Date.now(); } catch { /* backup is best effort */ } }
+  const tmp = FILE + ".tmp";
+  const fd = fs.openSync(tmp, "w");
+  try { fs.writeSync(fd, JSON.stringify(g.__db, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(tmp, FILE);
+}
 function save() {
-  if (timer) return;
-  timer = setTimeout(() => { timer = null; fs.mkdirSync(path.dirname(FILE), { recursive: true }); fs.writeFileSync(FILE, JSON.stringify(g.__db, null, 2)); }, 200);
+  if (!g.__dbHooks) {
+    // flush pending changes (e.g. a just-submitted kie.ai task id) when the server is stopped with Ctrl+C or closed
+    g.__dbHooks = true;
+    process.on("exit", () => { try { writeNow(); } catch { /* exiting */ } });
+    for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.once(sig, () => { try { writeNow(); } catch { /* exiting */ } process.exit(0); });
+  }
+  if (g.__dbTimer) return;
+  g.__dbTimer = setTimeout(() => { try { writeNow(); } catch (e) { console.error("[db] save failed:", (e as Error).message); } }, 200);
 }
 const clean = <T extends object>(o: T) => { for (const k of Object.keys(o) as (keyof T)[]) if (o[k] === undefined) delete o[k]; return o; };
 const countMembers = (ws: string) => load().memberships.filter((m) => m.workspaceId === ws).length;
@@ -83,13 +111,15 @@ export const jsonStore: Store = {
     if (u) d.tokens = d.tokens.filter((t) => t.email !== u.email || t.kind === "invite");
     save();
   },
+  async deleteJob(id) { const d = load(); d.jobs = d.jobs.filter((j) => j.id !== id); save(); },
   async deleteChannel(id) { const d = load(); d.channels = d.channels.filter((c) => c.id !== id); save(); },
   async jobs(ws, limit = 200) { return load().jobs.filter((j) => j.workspaceId === ws).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit); },
   async job(id) { return load().jobs.find((j) => j.id === id); },
   async addJob(j) { load().jobs.push(j); save(); return j; },
   async saveJob(j) {
     const d = load(); const i = d.jobs.findIndex((x) => x.id === j.id);
-    j.updatedAt = Date.now(); if (i >= 0) d.jobs[i] = j; else d.jobs.push(j); save();
+    if (i < 0) return; // deleted meanwhile (e.g. Delete pressed while the worker was finishing): don't bring it back
+    j.updatedAt = Date.now(); d.jobs[i] = j; save();
   },
   async claimJob(worker, opts = {}) {
     const ex = new Set(opts.excludeWorkspaces || []), pr = new Set(opts.priorityWorkspaces || []);
@@ -101,9 +131,20 @@ export const jsonStore: Store = {
   },
   async runningCounts() { const c: Record<string, number> = {}; for (const j of load().jobs) if (j.status === "running") c[j.workspaceId] = (c[j.workspaceId] || 0) + 1; return c; },
   async queuedWorkspaces() { return Array.from(new Set(load().jobs.filter((j) => j.status === "queued").map((j) => j.workspaceId))); },
+  async requeueOrphans(host, workerId) {
+    const ids: string[] = [];
+    for (const j of load().jobs) if (j.status === "running" && j.worker?.startsWith(host + ":") && j.worker !== workerId) {
+      j.status = "queued"; j.resumes = (j.resumes || 0) + 1; j.updatedAt = Date.now();
+      for (const st of j.steps) if (st.state !== "done") st.state = "pending";
+      j.logs.push(`[${new Date().toTimeString().slice(0, 8)}] resume    ↻ server restarted: job put back in the queue automatically (finished parts are kept)`);
+      ids.push(j.id);
+    }
+    if (ids.length) save();
+    return ids;
+  },
   async failStaleJobs(staleMs) {
     let n = 0;
-    for (const j of load().jobs) if (j.status === "running" && Date.now() - j.updatedAt > staleMs) { j.status = "error"; j.error = "Worker stopped while rendering (server restart?). Launch again."; n++; }
+    for (const j of load().jobs) if (j.status === "running" && Date.now() - j.updatedAt > staleMs) { j.status = "error"; j.error = "Worker stopped while rendering (server restart?). Click Resume to continue."; n++; }
     if (n) save();
     return n;
   },

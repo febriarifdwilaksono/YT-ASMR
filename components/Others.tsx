@@ -1,76 +1,20 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, post } from "@/lib/api";
-import { Eye, Pencil, Send, Trash2, Link2, KeyRound, CheckCircle2, Loader2, Youtube, Users, ShieldCheck, Clock, Image as ImageIcon, Type, TrendingUp, Flame } from "lucide-react";
+import { Eye, Pencil, Send, Trash2, RotateCcw, Activity, Link2, KeyRound, CheckCircle2, Loader2, Youtube, Users, ShieldCheck, Clock, Image as ImageIcon, Type, TrendingUp, Flame, Ban } from "lucide-react";
 import { Card, CardHead, Badge, Bar, Seg, Toggle, statusTone } from "./ui";
-import { QUEUE, type Channel } from "@/lib/data";
+import { type Channel } from "@/lib/data";
 import NicheSelect from "./NicheSelect";
 import { InsightsBoard, type Insight } from "./Insights";
 import { NotificationSettings } from "./Notifications";
 import { BillingPanel } from "./Billing";
 import AiModels from "./AiModels";
+import { nextPrimeTime } from "@/lib/schedule";
 
-/* ---------------- QUEUE ---------------- */
-export function Queue({ channels, notify }: { channels: Channel[]; notify: (s: string) => void }) {
-  const [f, setF] = useState<"All" | "Scheduled" | "Rendering" | "Private Draft" | "Published">("All");
-  const [ch, setCh] = useState("all");
-  type Row = { id: string; ch: string; title: string; dur: string; status: string; when: string; shorts: boolean; grad: string; video?: string; thumb?: string };
-  const [rows, setRows] = useState<Row[]>([...QUEUE]);
-  const [play, setPlay] = useState<string | null>(null);
-  useEffect(() => {
-    const load = () => api<{ id: string; channelId: string; title?: string; niche: string; status: string; options: { durationMin: number; shorts: boolean }; output?: { video?: string; thumbnail?: string; youtubeId?: string }; steps: { progress: number }[]; error?: string }[]>("/api/jobs").then((jobs) => {
-      const real: Row[] = jobs.map((j) => ({
-        id: j.id, ch: j.channelId, title: j.title || j.niche, dur: j.options.durationMin === 60 ? "01:00:00" : "02:00:00", shorts: j.options.shorts, grad: "from-indigo-700 to-slate-900",
-        status: j.status === "done" ? (j.output?.youtubeId ? "Scheduled" : "Private Draft") : j.status === "error" ? "Failed" : "Rendering",
-        when: j.status === "error" ? (j.error || "").slice(0, 40) : j.status === "done" ? (j.output?.youtubeId ? "youtu.be/" + j.output.youtubeId : "Local render") : Math.round(j.steps.reduce((a, s) => a + s.progress, 0) / j.steps.length) + "%",
-        video: j.output?.video, thumb: j.output?.thumbnail,
-      }));
-      setRows((prev) => [...real, ...prev.filter((r) => !r.id.startsWith("job_") && !real.some((x) => x.id === r.id))]);
-    }).catch(() => {});
-    load(); const t = setInterval(load, 3000); return () => clearInterval(t);
-  }, []);
-  const list = rows.filter((r) => (f === "All" || r.status === f) && (ch === "all" || r.ch === ch));
-  return (
-    <Card>
-      <div className="flex flex-col gap-3 p-5 md:flex-row md:items-center md:justify-between">
-        <Seg opts={["All", "Scheduled", "Rendering", "Private Draft", "Published"]} v={f} set={setF} />
-        <select value={ch} onChange={(e) => setCh(e.target.value)} className="rounded-xl border border-white/10 bg-card px-3 py-2 text-sm outline-none">
-          <option value="all">All channels</option>{channels.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[820px] text-sm">
-          <thead><tr className="border-y border-white/5 text-left text-[11px] uppercase tracking-wider text-white/35"><th className="px-5 py-2.5 font-medium">Video</th><th className="font-medium">Channel</th><th className="font-medium">Duration</th><th className="font-medium">Shorts</th><th className="font-medium">Status</th><th className="px-5 text-right font-medium">Actions</th></tr></thead>
-          <tbody>
-            {list.map((r) => {
-              const c = channels.find((x) => x.id === r.ch);
-              return (
-                <tr key={r.id} className="border-b border-white/5 hover:bg-white/[.02]">
-                  <td className="px-5 py-3"><div className="flex items-center gap-3"><div className={`relative aspect-video w-24 shrink-0 overflow-hidden rounded-lg bg-gradient-to-br ${r.grad}`}>{r.thumb && <img src={r.thumb} alt="" className="h-full w-full object-cover" />}</div><span className="line-clamp-2 max-w-xs text-white/90">{r.title}</span></div></td>
-                  <td><p className="text-white/80">{c?.name}</p><p className="text-[11px] text-white/40">{c?.niche}</p></td>
-                  <td className="font-mono text-white/70">{r.dur}</td>
-                  <td>{r.shorts ? <Badge tone="sky"><Link2 className="h-3 w-3" />Linked</Badge> : <span className="text-white/30">—</span>}</td>
-                  <td><Badge tone={statusTone(r.status)}>{r.status}</Badge><p className="mt-1 font-mono text-[10px] text-white/40">{r.when}</p></td>
-                  <td className="px-5"><div className="flex justify-end gap-1">
-                    <button title="Preview" disabled={!r.video} onClick={() => setPlay(r.video!)} className="rounded-lg p-1.5 text-white/50 hover:bg-white/5 hover:text-white disabled:opacity-30"><Eye className="h-4 w-4" /></button>
-                    <button title="Edit metadata" className="rounded-lg p-1.5 text-white/50 hover:bg-white/5 hover:text-white"><Pencil className="h-4 w-4" /></button>
-                    <button title="Publish now" onClick={() => { setRows(rows.map((x) => x.id === r.id ? { ...x, status: "Published", when: "Just now" } : x)); notify("🚀 Published: " + r.title.slice(0, 40) + "…"); }} className="rounded-lg p-1.5 text-white/50 hover:bg-white/5 hover:text-emerald-400"><Send className="h-4 w-4" /></button>
-                    <button title="Delete" onClick={() => setRows(rows.filter((x) => x.id !== r.id))} className="rounded-lg p-1.5 text-white/50 hover:bg-white/5 hover:text-rose-400"><Trash2 className="h-4 w-4" /></button>
-                  </div></td>
-                </tr>
-              );
-            })}
-            {list.length === 0 && <tr><td colSpan={6} className="p-10 text-center text-white/40">Nothing here yet.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-      {play && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-6" onClick={() => setPlay(null)}><video src={play} controls autoPlay className="max-h-full max-w-5xl rounded-xl" onClick={(e) => e.stopPropagation()} /></div>}
-    </Card>
-  );
-}
+/* ---------------- QUEUE (components/Queue.tsx) ---------------- */
+export { Queue } from "./Queue";
 
 /* ---------------- GROWTH LAB ---------------- */
-const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export function Growth({ channel, onInsight }: { channel: Channel; onInsight: (i: Insight) => void }) {
   const [title, setTitle] = useState("Heavy Rain on a Tin Roof Cabin — 2 Hours of Deep Sleep");
   const [variants, setVariants] = useState<string[]>([]);
@@ -87,11 +31,16 @@ export function Growth({ channel, onInsight }: { channel: Channel; onInsight: (i
         <Card>
           <CardHead title="Originality & Policy Shield" sub="YouTube inauthentic / reused content checks" right={<ShieldCheck className="h-4 w-4 text-emerald-400" />} />
           <div className="space-y-4 p-5">
-            <div className="flex items-end gap-2"><span className="font-mono text-4xl font-semibold text-white">{100 - channel.risk}</span><span className="pb-1 text-sm text-white/45">/ 100 originality</span></div>
-            {[["Scene diversity", 88], ["Audio layer variance", 76], ["Title/thumbnail uniqueness", 92], ["Human-curated elements", 54]].map(([l, v]) => (
-              <div key={l as string}><div className="mb-1 flex justify-between text-xs"><span className="text-white/55">{l}</span><span className="font-mono text-white/70">{v}%</span></div><Bar v={v as number} tone={(v as number) < 60 ? "from-amber-400 to-orange-500" : "from-emerald-400 to-teal-500"} /></div>
-            ))}
-            <p className="rounded-lg bg-amber-500/10 p-2.5 text-xs text-amber-300">Tip: add a custom intro, voice-over chapter or channel-specific branding to raise “human-curated”.</p>
+            <div className="flex items-end gap-2"><span className="font-mono text-4xl font-semibold text-white">{100 - channel.risk}</span><span className="pb-1 text-sm text-white/45">/ 100 originality (last video)</span></div>
+            <Bar v={100 - channel.risk} tone={channel.risk >= 30 ? "from-amber-400 to-orange-500" : "from-emerald-400 to-teal-500"} />
+            <div className="space-y-1.5 text-xs text-white/55">
+              <p className="text-white/75">How the check scores each video before upload:</p>
+              <p>• fewer than 4 scenes: +30 risk</p>
+              <p>• same title as one of the channel&apos;s last 10 videos: +40 risk</p>
+              <p>• no random trigger sounds (one static loop): +20 risk</p>
+              <p>Risk 30% or more → uploaded as a private draft for you to review.</p>
+            </div>
+            <p className="rounded-lg bg-amber-500/10 p-2.5 text-xs text-amber-300">YouTube judges repetition across the whole channel: vary place, time of day, weather and sound layers between videos, and add something of your own (intro, voice note, branding).</p>
           </div>
         </Card>
         <Card>
@@ -113,45 +62,12 @@ export function Growth({ channel, onInsight }: { channel: Channel; onInsight: (i
           </div>
         </Card>
         <Card>
-          <CardHead title="Thumbnail A/B Test" sub="YouTube Test & Compare · running 3 days" right={<ImageIcon className="h-4 w-4 text-white/40" />} />
-          <div className="space-y-3 p-5">
-            {[["A · Warm window", "from-orange-600 to-slate-900", 41.2], ["B · Cold blue storm", "from-sky-700 to-slate-950", 34.5], ["C · Close-up drops", "from-indigo-700 to-black", 24.3]].map(([l, g, v], i) => (
-              <div key={l as string} className="flex items-center gap-3">
-                <div className={`aspect-video w-20 shrink-0 rounded-lg bg-gradient-to-br ${g}`} />
-                <div className="flex-1"><div className="mb-1 flex justify-between text-xs"><span className="text-white/75">{l}</span><span className="font-mono text-white/60">{v}%</span></div><Bar v={(v as number) * 2} tone={i === 0 ? "from-emerald-400 to-teal-500" : undefined} /></div>
-              </div>
-            ))}
-            <p className="text-xs text-white/40">Watch-time share. Winner auto-applied after 14 days.</p>
+          <CardHead title="Publishing time" sub="When scheduled videos go live" right={<Clock className="h-4 w-4 text-white/40" />} />
+          <div className="space-y-3 p-5 text-xs text-white/60">
+            <p>Scheduled videos go public at <span className="text-white">21:00 New York time</span> = <span className="text-white">{nextPrimeTime().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZoneName: "short" })}</span> on your clock, one slot per channel per day (a second video moves to the next day).</p>
+            <p>Sleep and ambience audiences watch mostly in the evening and at night. Publishing a few hours before that gives YouTube time to process HD/4K and index the video.</p>
+            <p className="text-white/40">Your own audience hours are in YouTube Studio → Analytics → Audience → &quot;When your viewers are on YouTube&quot;.</p>
           </div>
-        </Card>
-      </div>
-
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Card className="xl:col-span-2">
-          <CardHead title="Best Upload Window" sub={`Audience activity heatmap · ${channel.language} market (EST)`} right={<Clock className="h-4 w-4 text-white/40" />} />
-          <div className="overflow-x-auto p-5">
-            <div className="min-w-[560px] space-y-1">
-              {DAYS.map((d, di) => (
-                <div key={d} className="flex items-center gap-1">
-                  <span className="w-8 text-[10px] text-white/40">{d}</span>
-                  {Array.from({ length: 24 }).map((_, h) => {
-                    const v = Math.max(0.05, Math.exp(-((h - 21.5) ** 2) / 10) + (di >= 5 ? 0.15 : 0) + Math.exp(-((h - 13) ** 2) / 8) * 0.3);
-                    return <div key={h} title={`${d} ${h}:00`} className="h-5 flex-1 rounded-sm bg-indigo-500" style={{ opacity: Math.min(1, v) }} />;
-                  })}
-                </div>
-              ))}
-              <div className="flex justify-between pl-9 font-mono text-[9px] text-white/30"><span>00</span><span>06</span><span>12</span><span>18</span><span>23</span></div>
-            </div>
-            <p className="mt-3 text-xs text-white/50">Recommended: publish <span className="text-white">19:00–20:00 EST</span> so the video is indexed before peak sleep-time (21:00–23:00).</p>
-          </div>
-        </Card>
-        <Card>
-          <CardHead title="Trending in Your Category" sub="Rising searches · last 7 days" right={<Flame className="h-4 w-4 text-orange-400" />} />
-          <ul className="space-y-2 p-5">
-            {[["Rain on Car Roof ASMR", "+240%"], ["Train Sleeper Cabin Ambience", "+120%"], ["Japanese Onsen Ambience", "+86%"], ["Hail Hitting Window", "+64%"], ["Brown Noise and Pink Noise", "+41%"]].map(([t, v]) => (
-              <li key={t} className="flex items-center justify-between rounded-lg bg-white/[.02] px-3 py-2 text-sm"><span className="text-white/80">{t}</span><span className="flex items-center gap-1 font-mono text-xs text-emerald-400"><TrendingUp className="h-3 w-3" />{v}</span></li>
-            ))}
-          </ul>
         </Card>
       </div>
     </div>
@@ -166,12 +82,22 @@ function KeyRow({ label, hint, field, service, settings, onSaved }: { label: str
   const saved = (settings?.[field] as string) || "";
   useEffect(() => setVal(saved), [saved]);
   const save = async () => { if (val !== saved) onSaved(await post<SettingsDTO>("/api/settings", { [field]: val }, "PUT")); };
-  const test = async () => { setState("testing"); await save(); const r = await post<{ ok: boolean }>("/api/settings/test", { service }); setState(r.ok ? "ok" : "fail"); };
+  const [info, setInfo] = useState("");
+  const test = async () => {
+    setState("testing"); setInfo("");
+    try {
+      await save();
+      const r = await post<{ ok: boolean; error?: string; credits?: number | null; model?: string }>("/api/settings/test", { service });
+      setState(r.ok ? "ok" : "fail");
+      setInfo(r.ok ? (typeof r.credits === "number" ? `Balance: ${r.credits.toFixed(1)} credits (~$${(r.credits / 200).toFixed(2)})` : r.model ? `Model: ${r.model}` : "") : r.error || "");
+    } catch (e) { setState("fail"); setInfo((e as Error).message); }
+  };
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between"><p className="text-sm font-medium text-white">{label}</p>
         {state === "ok" ? <Badge tone="green"><CheckCircle2 className="h-3 w-3" />Connected</Badge> : state === "fail" ? <Badge tone="rose">Failed</Badge> : saved ? <Badge>Saved</Badge> : <Badge tone="amber">Not set · offline fallback</Badge>}</div>
       <p className="text-xs text-white/40">{hint}</p>
+      {info && <p className={`text-xs ${state === "fail" ? "text-rose-300" : "text-emerald-300"}`}>{info}</p>}
       <div className="flex gap-2">
         <div className="flex flex-1 items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] px-3"><KeyRound className="h-4 w-4 text-white/30" /><input type={field === "webhookUrl" ? "text" : "password"} value={val} onChange={(e) => setVal(e.target.value)} onBlur={save} placeholder="Paste key…" className="w-full bg-transparent py-2.5 font-mono text-sm outline-none" /></div>
         <button onClick={test} className="flex w-36 items-center justify-center gap-2 rounded-xl border border-white/10 text-xs text-white/75 hover:bg-white/5">{state === "testing" && <Loader2 className="h-3.5 w-3.5 animate-spin" />}Test Connection</button>
@@ -325,22 +251,36 @@ function YouTubeAccounts({ channels, st, setSt, isOwner }: { channels: Channel[]
 }
 
 function Treatment({ channel, canEdit }: { channel: Channel; canEdit: boolean }) {
-  const c = channel as Channel & { brandGuide?: string; autopilot?: boolean; requireReview?: boolean };
-  const [f, setF] = useState({ niche: c.niche, language: c.language, persona: c.persona, cadence: c.cadence, brandGuide: c.brandGuide ?? "Moody cinematic, warm amber interior vs cold blue exterior, no faces, logo bottom-right at 8% opacity.", autopilot: c.autopilot ?? true, requireReview: c.requireReview ?? c.risk > 20 });
-  const [saved, setSaved] = useState(false);
-  const save = async () => { await post(`/api/channels/${c.id}`, f, "PATCH"); setSaved(true); setTimeout(() => setSaved(false), 1500); };
+  const c = channel as Channel & { brandGuide?: string; autopilot?: boolean; autopilotAt?: number; autopilotPerDay?: number; requireReview?: boolean };
+  // Autopilot spends kie.ai credits on its own, so it is only on when the user switched it on
+  type F = { niche: string; language: string; persona: string; cadence: string; brandGuide: string; autopilot: boolean; autopilotAt?: number; autopilotPerDay: number; requireReview: boolean };
+  const formOf = (x: typeof c): F => ({ niche: x.niche, language: x.language, persona: x.persona, cadence: x.cadence, brandGuide: x.brandGuide ?? "", autopilot: x.autopilot === true && typeof x.autopilotAt === "number", autopilotAt: x.autopilotAt, autopilotPerDay: x.autopilotPerDay ?? 1, requireReview: x.requireReview === true });
+  const [f, setF] = useState<F>(formOf(c));
+  const base = useRef<F>(formOf(c)); // what the server has, to send only real changes
+  const [saved, setSaved] = useState<"" | "ok" | string>("");
+  // the channel list in the parent can be older than the server: load this channel fresh, so a stale form never overwrites newer settings
+  useEffect(() => { api<typeof c>(`/api/channels/${c.id}`).then((x) => { base.current = formOf(x); setF(formOf(x)); }).catch(() => {}); }, [c.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    const patch = Object.fromEntries(Object.entries(f).filter(([k, v]) => base.current[k as keyof F] !== v));
+    if (!Object.keys(patch).length) { setSaved("ok"); setTimeout(() => setSaved(""), 1500); return; }
+    try { await post(`/api/channels/${c.id}`, patch, "PATCH"); base.current = { ...f }; setSaved("ok"); setTimeout(() => setSaved(""), 2000); }
+    catch (e) { setSaved((e as Error).message); }
+  };
   return (
     <Card>
-      <CardHead title={`Treatment · ${c.name}`} sub="Settings that apply only to this channel project (fed to the AI Director)" right={canEdit ? <button onClick={save} className="rounded-xl bg-indigo-500 px-3 py-1.5 text-xs">{saved ? "Saved ✓" : "Save changes"}</button> : <Badge>Read-only</Badge>} />
+      <CardHead title={`Treatment · ${c.name}`} sub="Settings that apply only to this channel project (fed to the AI Director)" right={canEdit ? <button onClick={save} className="rounded-xl bg-indigo-500 px-3 py-1.5 text-xs">{saved === "ok" ? "Saved ✓" : "Save changes"}</button> : <Badge>Read-only</Badge>} />
+      {saved && saved !== "ok" && <p className="mx-5 rounded-lg bg-rose-500/10 p-2.5 text-xs text-rose-300">Not saved: {saved}</p>}
       <div className="grid gap-5 p-5 md:grid-cols-2">
         <div><span className="text-xs text-white/50">Niche</span><div className="mt-1"><NicheSelect value={f.niche} onChange={(niche) => setF({ ...f, niche })} /></div></div>
         {([["language", "Target market"], ["persona", "Voice persona"], ["cadence", "Upload cadence"]] as const).map(([k, l]) => (
           <label key={k} className="block"><span className="text-xs text-white/50">{l}</span><input disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-white/[.03] px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500/50" /></label>
         ))}
-        <label className="block md:col-span-2"><span className="text-xs text-white/50">Brand & style guide</span><textarea disabled={!canEdit} rows={3} value={f.brandGuide} onChange={(e) => setF({ ...f, brandGuide: e.target.value })} className="mt-1 w-full resize-none rounded-xl border border-white/10 bg-white/[.03] p-3 text-sm outline-none" /></label>
-        {([["autopilot", "Full autopilot (generate + publish)"], ["requireReview", "Require human review before publish"]] as const).map(([k, l]) => (
-          <div key={k} className="flex items-center justify-between rounded-xl border border-white/5 bg-white/[.02] px-4 py-3"><span className="text-sm text-white/80">{l}</span><Toggle on={f[k]} set={(b) => canEdit && setF({ ...f, [k]: b })} /></div>
-        ))}
+        <label className="block md:col-span-2"><span className="text-xs text-white/50">Brand & style guide</span><textarea disabled={!canEdit} rows={3} value={f.brandGuide} placeholder="e.g. Moody cinematic, warm amber interior vs cold blue exterior, no faces, no text." onChange={(e) => setF({ ...f, brandGuide: e.target.value })} className="mt-1 w-full resize-none rounded-xl border border-white/10 bg-white/[.03] p-3 text-sm outline-none" /></label>
+        <div className="rounded-xl border border-white/5 bg-white/[.02] px-4 py-3 md:col-span-2">
+          <div className="flex items-center justify-between gap-3"><span className="text-sm text-white/80">Autopilot: make new videos by itself</span><Toggle on={f.autopilot} set={(b) => canEdit && setF({ ...f, autopilot: b, autopilotAt: b ? Date.now() : undefined })} /></div>
+          <p className="mt-1 text-[11px] leading-relaxed text-white/45">While AuraFlow is running, it creates up to <input type="number" min={1} max={6} disabled={!canEdit} value={f.autopilotPerDay} onChange={(e) => setF({ ...f, autopilotPerDay: Math.max(1, Math.min(6, Number(e.target.value) || 1)) })} className="w-10 rounded bg-black/30 px-1 text-center font-mono text-white outline-none" /> video(s) per day for this channel, one at a time, each with a fresh concept and the settings of your last video. It costs kie.ai credits per video and pauses (with a notification) when the balance gets low or a video fails.</p>
+        </div>
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-white/5 bg-white/[.02] px-4 py-3 md:col-span-2"><span className="text-sm text-white/80">Require human review before publish<span className="block text-[11px] text-white/45">On: every video is uploaded as a private draft; you publish it from the Queue.</span></span><Toggle on={f.requireReview} set={(b) => canEdit && setF({ ...f, requireReview: b })} /></div>
       </div>
     </Card>
   );
@@ -354,11 +294,12 @@ export function Settings({ channels, channel, role, initialTab, autoPlan }: { ch
   useEffect(() => { if (RANK[role] >= 2) api<SettingsDTO>("/api/settings").then(setSt).catch(() => {}); }, [role]);
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3"><Seg opts={[...tabs]} v={tab} set={setTab} /><Badge tone="indigo">Your role: {role}</Badge></div>
+      <div className="flex flex-wrap items-center gap-3"><div className="max-w-full overflow-x-auto"><Seg opts={[...tabs]} v={tab} set={setTab} /></div><Badge tone="indigo">Your role: {role}</Badge></div>
       {tab === "Channel Treatment" && (channel ? <Treatment key={channel.id} channel={channel} canEdit={RANK[role] >= 2} /> : <Card className="p-8 text-center text-sm text-white/50">Create a channel project first.</Card>)}
       {tab === "API Keys" && (!isOwner ? <Card className="p-8 text-center text-sm text-white/50">Only workspace Owners can view or change API keys.</Card> : (
         <Card>
           <StorageStatus />
+          <DiskUsage />
           <div className="flex items-center justify-between gap-4 border-b border-white/5 p-5">
             <div><p className="text-sm font-medium text-white">Preview mode</p><p className="text-xs text-white/45">Renders a ~30s 720p test video (minutes → seconds) and skips the YouTube upload. Turn off for real 1–2 hour renders.</p></div>
             <Toggle on={!!st?.previewMode} set={async (b) => setSt(await post<SettingsDTO>("/api/settings", { previewMode: b }, "PUT"))} />
@@ -402,6 +343,43 @@ function StorageStatus() {
         {h.kind === "local" && <p className="mt-1 text-xs text-white/40">Fine for one server. Set S3_BUCKET (+ S3_ENDPOINT for R2) in the server environment to share renders across machines.</p>}
       </div>
       <Badge tone={h.ok ? "green" : "rose"}>{h.ok ? "Reachable" : "Unreachable"}</Badge>
+    </div>
+  );
+}
+
+/** Disk usage of renders / work files / uploads, and a one-click cleanup of local copies already on YouTube. */
+function DiskUsage() {
+  type D = { free: number; total: number; renders: number; work: number; uploads: number; cleanable: { days: number; videos: number; bytes: number } };
+  const [d, setD] = useState<D | null>(null);
+  const [days, setDays] = useState(7);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const load = (n = days) => api<D>(`/api/storage/disk?days=${n}`).then(setD).catch((e) => setMsg((e as Error).message));
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const g = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
+  const clean = async () => {
+    if (!d?.cleanable.videos || !confirm(`Delete the local MP4 files of ${d.cleanable.videos} video(s) that are already on YouTube (older than ${days} days)? This frees ${g(d.cleanable.bytes)}. The videos stay on YouTube; this cannot be undone on this computer.`)) return;
+    setBusy(true); setMsg("");
+    try { const r = await post<{ videos: number; freed: number }>("/api/storage/disk", { days }); setMsg(`Freed ${g(r.freed)} from ${r.videos} video(s).`); load(); }
+    catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
+  };
+  if (!d) return msg ? <p className="border-b border-white/5 p-5 text-xs text-rose-300">{msg}</p> : null;
+  return (
+    <div className="space-y-3 border-b border-white/5 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm font-medium text-white">Disk space</p>
+        <span className={`font-mono text-xs ${d.free < 50e9 ? "text-amber-300" : "text-white/55"}`}>{g(d.free)} free of {g(d.total)}</span>
+      </div>
+      <div className="grid gap-2 text-xs sm:grid-cols-3">
+        <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Rendered videos</p><p className="font-mono text-white">{g(d.renders)}</p></div>
+        <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Work files (for Resume)</p><p className="font-mono text-white">{g(d.work)}</p></div>
+        <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Your uploads</p><p className="font-mono text-white">{g(d.uploads)}</p></div>
+      </div>
+      <div className="flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
+        <span className="text-white/55">Local copies of videos already on YouTube, older than <input type="number" min={0} max={365} value={days} onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); setDays(n); load(n); }} className="w-12 rounded bg-black/30 px-1 text-center font-mono text-white outline-none" /> days: <b className="text-white">{d.cleanable.videos}</b> ({g(d.cleanable.bytes)})</span>
+        <button disabled={busy || !d.cleanable.videos} onClick={clean} className="rounded-lg border border-white/10 px-3 py-1.5 text-white/80 hover:bg-white/5 disabled:opacity-40">{busy ? "Deleting…" : "Free this space"}</button>
+      </div>
+      {msg && <p className="text-xs text-white/60">{msg}</p>}
     </div>
   );
 }

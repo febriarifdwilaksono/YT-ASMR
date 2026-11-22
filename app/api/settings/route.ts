@@ -14,7 +14,7 @@ export const PUT = handle(async (req) => {
   if (b.textPrimary === "claude" || b.textPrimary === "meta") patch.textPrimary = b.textPrimary;
   if (b.kieModels && typeof b.kieModels === "object") {
     const sel: Record<string, string> = {};
-    for (const [mod, k] of Object.entries(b.kieModels)) { const m = modelByKey(String(k)); if (m && m.modality === mod) sel[mod] = m.key; }
+    for (const [mod, k] of Object.entries(b.kieModels)) { const m = modelByKey(String(k)); if (m && (m.modality === mod || (mod === "thumb" && m.modality === "image"))) sel[mod] = m.key; }
     patch.kieModels = { ...((await db.settings(ws)).kieModels || {}), ...sel };
   }
   if (b.claudeTasks && typeof b.claudeTasks === "object") {

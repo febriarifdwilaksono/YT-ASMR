@@ -76,7 +76,7 @@ export function InsightsBoard({ onAction }: { onAction: (i: Insight) => void }) 
         </div>} />
       {brief && !loading && (
         <div className="mx-5 mt-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5 p-4 text-sm leading-relaxed text-white/80">
-          {data?.brief || "Add a Gemini or OpenAI key in API & Settings to get a written weekly brief. The insight cards below work without it."}
+          {data?.brief || "Add an AI key (Claude, Gemini or OpenAI) in Settings → API Keys to get a written weekly brief. The insight cards below work without it."}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-3 px-5 pt-4">

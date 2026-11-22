@@ -53,9 +53,20 @@ export const KIE_MODELS: KieModel[] = [
     input: (o) => ({ prompt: o.prompt, aspect_ratio: ar(o.aspect), resolution: "4K" }) },
 
   /* ---------------- image → video (seamless scene loops) ---------------- */
-  { key: "hailuo-2-3", id: "hailuo/2-3-image-to-video-pro", name: "Hailuo 2.3", modality: "video", tier: "budget", priceCredits: 30, unit: "clip", clipSeconds: 6, priceSource: "estimate", idVerified: true, recommended: true,
-    why: "~$0.15 per 6s clip (figure may be the Standard variant; the verified id is Pro). Natural micro-motion, cheapest usable i2v.",
-    input: (o) => ({ prompt: o.prompt, image_url: o.imageUrl }) },
+  { key: "hailuo-2-3-std", id: "hailuo/2-3-image-to-video-standard", name: "Hailuo 2.3 Standard (cheapest AI video)", modality: "video", tier: "budget", priceCredits: 30, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true, recommended: true,
+    why: "Cheapest AI image-to-video on kie: 30 credits (~$0.15) per 6s 768P clip. Natural micro-motion, plenty for calm ASMR loops.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 5000), image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
+  // First + last frame = the same keyframe: the clip ends where it starts, a natural loop (the crossfade then only polishes it).
+  { key: "hailuo-02-512", id: "hailuo/02-image-to-video-standard", name: "Hailuo 02 Standard 512P (lowest cost, native loop)", modality: "video", tier: "budget", priceCredits: 12, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
+    why: "12 credits (~$0.06) per 6s 512P clip: 60% cheaper than Hailuo 2.3. Upscaled to 1080p/4K it is softer, which suits dark, calm sleep scenes. Same image as first and last frame, so the clip loops back to its start.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, end_image_url: o.imageUrl, duration: "6", resolution: "512P" }) },
+  { key: "seedance-lite-720", id: "bytedance/v1-lite-image-to-video", name: "Seedance V1 Lite 720p (native loop)", modality: "video", tier: "budget", priceCredits: 22.5, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: true,
+    why: "22.5 credits (~$0.11) per 5s 720p clip, cheaper than Hailuo 2.3 Standard. Uses the keyframe as first and last frame for a natural loop.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, end_image_url: o.imageUrl, resolution: "720p", duration: "5", camera_fixed: true }) }, // locked camera suits ambience loops
+  { key: "hailuo-2-3", id: "hailuo/2-3-image-to-video-pro", name: "Hailuo 2.3 Pro", modality: "video", tier: "budget", priceCredits: 45, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
+    why: "45 credits (~$0.225) per 6s 768P clip (kie pricing page). Slightly richer motion than Standard.",
+    // duration ("6"|"10") and resolution ("768P"|"1080P") are required by kie; 10s is not allowed at 1080P
+    input: (o) => ({ prompt: o.prompt.slice(0, 5000), image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
   { key: "kling-2-5-turbo", id: "kling-2.5-turbo/image-to-video", name: "Kling 2.5 Turbo", modality: "video", tier: "balanced", priceCredits: 63, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: false,
     why: "~$0.315 per clip. Fast and stable camera, a solid all-rounder.",
     input: (o) => ({ prompt: o.prompt, image_url: o.imageUrl, duration: "5" }) },
@@ -70,14 +81,21 @@ export const KIE_MODELS: KieModel[] = [
     input: (o) => ({ prompt: o.prompt, image_urls: [o.imageUrl], resolution: "1080p", duration: String(o.seconds ?? 5) }) },
 
   /* ---------------- sound (ambient beds + triggers) ---------------- */
-  { key: "eleven-sfx-v2", id: "elevenlabs/sound-effect-v2", name: "ElevenLabs Sound Effects v2", modality: "sound", tier: "balanced", priceCredits: null, unit: "request", priceSource: "estimate", idVerified: false, recommended: true,
-    why: "Realistic rain/fire/foley layers with smooth looping. Price on kie not found: set it in Settings.",
+  { key: "suno-sounds", id: "ai-music-api/sounds", name: "Suno Sounds (loop)", modality: "sound", tier: "balanced", priceCredits: 2.5, unit: "request", priceSource: "kie", idVerified: true, recommended: true,
+    why: "Ambient/foley sound loops on kie (rain, fire, wind). 2.5 credits (~/usr/bin/bash.0125) per sound, measured from the credit balance on a real job (9 sounds = 22.5 credits); kie does not publish it.",
+    // beds (long) loop seamlessly; triggers (short one-shots) must not loop
+    input: (o) => ({ prompt: o.prompt.slice(0, 500), model: "V6", sound_loop: (o.seconds ?? 22) >= 10 }) },
+  { key: "eleven-sfx-v2", id: "elevenlabs/sound-effect-v2", name: "ElevenLabs Sound Effects v2 (removed from kie)", modality: "sound", tier: "balanced", priceCredits: null, unit: "request", priceSource: "estimate", idVerified: false,
+    why: "No longer offered by kie.ai (createTask answers 'model name not supported'). Kept so old settings still load; pick Suno Sounds instead.",
     input: (o) => ({ text: o.prompt, duration_seconds: Math.min(22, o.seconds ?? 22), loop: true, prompt_influence: 0.45 }) },
 
   /* ---------------- music (lullabies, piano, sound-bath niches) ---------------- */
-  { key: "suno-v5", id: "V5", name: "Suno V5 (instrumental)", modality: "music", tier: "premium", priceCredits: null, unit: "song", priceSource: "estimate", idVerified: false, recommended: true,
-    why: "Full instrumental tracks for music-based niches (lullaby, piano, kalimba). Uses kie's Suno endpoint; price not found.",
-    input: (o) => ({ prompt: o.prompt, customMode: false, instrumental: true, model: "V5" }) },
+  { key: "suno-v6", id: "V6", name: "Suno V6 (instrumental)", modality: "music", tier: "premium", priceCredits: 12, unit: "song", priceSource: "kie", idVerified: true, recommended: true,
+    why: "Full instrumental tracks for music-based niches (lullaby, piano, kalimba). 12 credits (~$0.06) per generation on kie. Suno V5 was discontinued by kie.ai, V6 replaces it.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 480), customMode: false, instrumental: true, model: "V6" }) },
+  { key: "suno-v5", id: "V5", name: "Suno V5 (discontinued: uses V6)", modality: "music", tier: "premium", priceCredits: 12, unit: "song", priceSource: "kie", idVerified: false,
+    why: "Discontinued by kie.ai. Kept so old settings still load; jobs use Suno V6 instead.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 480), customMode: false, instrumental: true, model: "V6" }) },
 ];
 
 export const TIERS: Tier[] = ["budget", "balanced", "premium"];
@@ -99,16 +117,19 @@ export function tierPicks(modality: Modality, overrides: Record<string, number> 
   }).filter((t) => t.models.length);
 }
 
-export interface KieSelection { image?: string; video?: string; sound?: string; music?: string }
-export const DEFAULT_SELECTION: Required<KieSelection> = { image: "seedream-5-5", video: "wan-2-6", sound: "eleven-sfx-v2", music: "suno-v5" };
+/** thumb = image model for the YouTube thumbnail (any image model; quality matters more than price here). */
+export interface KieSelection { image?: string; video?: string; sound?: string; music?: string; thumb?: string }
+export const DEFAULT_SELECTION: Required<KieSelection> = { image: "seedream-5-5", video: "hailuo-2-3-std", sound: "suno-sounds", music: "suno-v6", thumb: "seedream-5-5" };
 
 /** Rough cost of one finished video: keyframes + clips + thumbnail + sound layers. */
-export function estimateVideoCost(sel: KieSelection, scenes: number, soundLayers: number, overrides: Record<string, number> = {}) {
-  const pick = (mod: Modality) => modelByKey(sel[mod] ?? DEFAULT_SELECTION[mod])!;
+/** budget = cheapest image (Z-Image) + free local camera motion, so no video clips are bought. */
+/** videoScenes = how many scenes get a paid AI video clip (default: all; Hybrid = 1; Budget = 0). */
+export function estimateVideoCost(sel: KieSelection, scenes: number, soundLayers: number, overrides: Record<string, number> = {}, budget = false, noVisuals = false, videoScenes = scenes) {
+  const pick = (mod: Modality) => modelByKey(budget && mod === "image" ? "z-image" : sel[mod] ?? DEFAULT_SELECTION[mod])!;
   const img = pick("image"), vid = pick("video"), snd = pick("sound");
   const parts = {
-    keyframes: unitCostUsd(img, overrides[img.key]) == null ? null : unitCostUsd(img, overrides[img.key])! * scenes, // thumbnail is a frame from the video, not a new image
-    clips: unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5) == null ? null : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5)! * scenes,
+    keyframes: noVisuals ? 0 : unitCostUsd(img, overrides[img.key]) == null ? null : unitCostUsd(img, overrides[img.key])! * scenes, // thumbnail is a frame from the video, not a new image
+    clips: budget || noVisuals ? 0 : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5) == null ? null : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5)! * Math.min(scenes, videoScenes),
     sound: unitCostUsd(snd, overrides[snd.key]) == null ? null : unitCostUsd(snd, overrides[snd.key])! * soundLayers,
   };
   const known = Object.values(parts).filter((x): x is number => x != null);

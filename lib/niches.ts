@@ -20,7 +20,7 @@ const RULES: [Category, RegExp][] = [
   ["Visual & Style", /\bvisual|\bhand movements|\blight|\btracing|\bplucking negative|\bpulling and snipping|\bpendulum and|\bfast and|\bslow and|\bchaotic|\bno talking|\blayered|\bbinaural|\b8d|\bunintentional|\bbob ross/i],
 ];
 
-function categorize(name: string): Category {
+export function categorize(name: string): Category {
   for (const [c, re] of RULES) if (re.test(name)) return c;
   return "Satisfying & Crafts";
 }

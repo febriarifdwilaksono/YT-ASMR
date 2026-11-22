@@ -29,4 +29,4 @@ export const Seg = <T extends string>({ opts, v, set }: { opts: T[]; v: T; set: 
   </div>
 );
 export const fmt = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(1) + "K" : String(n);
-export const statusTone = (s: string) => ({ Monetized: "green", Published: "green", Growing: "indigo", Scheduled: "indigo", "Warming Up": "sky", Rendering: "amber", "Review Pending": "amber", "Private Draft": "gray", Paused: "rose", Failed: "rose" } as Record<string, string>)[s] || "gray";
+export const statusTone = (s: string) => ({ Monetized: "green", Published: "green", Growing: "indigo", Scheduled: "indigo", "Warming Up": "sky", Rendering: "amber", Queued: "sky", "Review Pending": "amber", "Private Draft": "gray", Paused: "rose", Failed: "rose" } as Record<string, string>)[s] || "gray";

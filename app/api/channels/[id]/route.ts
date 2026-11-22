@@ -15,4 +15,9 @@ export const PATCH = handle(async (req, { params }) => {
   const { id: _i, workspaceId: _w, ...patch } = await req.json();
   return json(await db.updateChannel(params.id, patch));
 });
-export const DELETE = handle(async (req, { params }) => { await own(req, params.id); await db.deleteChannel(params.id); return json({ ok: true }); });
+export const DELETE = handle(async (req, { params }) => {
+  const c = await own(req, params.id);
+  const busy = (await db.jobs(c.workspaceId, 500)).filter((j) => j.channelId === c.id && (j.status === "queued" || j.status === "running")).length;
+  if (busy) return json({ error: `This channel has ${busy} video(s) queued or rendering. Stop or cancel them first.` }, 409);
+  await db.deleteChannel(params.id); return json({ ok: true });
+});

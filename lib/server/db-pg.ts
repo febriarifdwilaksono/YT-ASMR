@@ -91,6 +91,7 @@ export const pgStore: Store = {
     if (u) await q(`DELETE FROM auth_tokens WHERE kind = 'reset' AND email = $1`, [u.email]);
     await q(`DELETE FROM users WHERE id = $1`, [id]); // memberships cascade
   },
+  async deleteJob(id) { await q(`DELETE FROM jobs WHERE id = $1`, [id]); },
   async deleteChannel(id) { await q(`DELETE FROM channels WHERE id = $1`, [id]); },
   async jobs(ws, limit = 200) { return (await q<{ data: Job }>(`SELECT data FROM jobs WHERE workspace_id = $1 ORDER BY created_at DESC LIMIT $2`, [ws, limit])).map((r) => r.data); },
   async job(id) { const [r] = await q<{ data: Job }>(`SELECT data FROM jobs WHERE id = $1`, [id]); return r?.data; },
@@ -117,9 +118,15 @@ export const pgStore: Store = {
     return Object.fromEntries(rows.map((r) => [r.workspace_id, Number(r.n)]));
   },
   async queuedWorkspaces() { return (await q<{ workspace_id: string }>(`SELECT DISTINCT workspace_id FROM jobs WHERE status = 'queued'`)).map((r) => r.workspace_id); },
+  async requeueOrphans(host, workerId) {
+    const rows = await q<{ id: string }>(`
+      UPDATE jobs SET status = 'queued', data = data || jsonb_build_object('status', 'queued', 'resumes', COALESCE((data->>'resumes')::int, 0) + 1)
+      WHERE status = 'running' AND data->>'worker' LIKE $1 AND data->>'worker' <> $2 RETURNING id`, [host + ":%", workerId]);
+    return rows.map((r) => r.id);
+  },
   async failStaleJobs(staleMs) {
     const rows = await q(`
-      UPDATE jobs SET status = 'error', data = data || jsonb_build_object('status', 'error', 'error', 'Worker stopped while rendering (server restart?). Launch again.')
+      UPDATE jobs SET status = 'error', data = data || jsonb_build_object('status', 'error', 'error', 'Worker stopped while rendering (server restart?). Click Resume to continue.')
       WHERE status = 'running' AND updated_at < $1 RETURNING id`, [Date.now() - staleMs]);
     return rows.length;
   },

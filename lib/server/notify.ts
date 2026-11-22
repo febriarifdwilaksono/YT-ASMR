@@ -13,6 +13,7 @@ export const KINDS: { kind: NotifyKind; label: string; defaults: { telegram: boo
   { kind: "ypp.ready", label: "Channel eligible for YPP", defaults: { telegram: true, email: true } },
   { kind: "sync.failed", label: "YouTube sync failing", defaults: { telegram: false, email: true } },
   { kind: "billing.issue", label: "Billing & plan changes", defaults: { telegram: true, email: true } },
+  { kind: "autopilot.paused", label: "Autopilot paused (low kie.ai credit)", defaults: { telegram: true, email: true } },
 ];
 const TG = () => process.env.TELEGRAM_API_BASE || "https://api.telegram.org";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");

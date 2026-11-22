@@ -71,7 +71,7 @@ export default function Channels({ channels, setChannels, open, configure }: { c
                 )}
               </div>
               <div className="mt-4 flex items-center justify-between border-t border-white/5 pt-3 text-xs">
-                <span className="text-white/45">{c.cadence} · next <span className="text-white/75">{c.nextUpload}</span></span>
+                <span className="text-white/45">{c.cadence} · <span className="text-white/75">{(c as { autopilot?: boolean; autopilotAt?: number }).autopilot && (c as { autopilotAt?: number }).autopilotAt ? "Autopilot on" : "Manual uploads"}</span></span>
                 <span className="flex gap-1">
                   <button title="Channel settings" onClick={() => configure(c.id)} className="rounded-lg p-1.5 text-white/50 hover:bg-white/5 hover:text-white"><Settings2 className="h-4 w-4" /></button>
                   <button title="Open in Studio" onClick={() => open(c.id)} className="flex items-center gap-1 rounded-lg bg-white/5 px-2.5 py-1.5 text-white/80 hover:bg-white/10"><Play className="h-3 w-3" />Studio</button>
@@ -124,7 +124,7 @@ function NewChannel({ onClose, onCreate, idx }: { onClose: () => void; onCreate:
               </select>
             </label>
             <div><span className="text-xs text-white/50">YouTube account</span>
-              <button className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[.03] py-2.5 text-sm text-white/80 hover:bg-white/5"><Youtube className="h-4 w-4 text-rose-500" />Connect OAuth</button>
+              <p className="mt-1 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[.03] px-3 py-2.5 text-xs text-white/60"><Youtube className="h-4 w-4 shrink-0 text-rose-500" />Connect after creating: Settings → YouTube Accounts</p>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-xs text-white/50">Long-form cadence</span><Seg opts={["Daily", "Every 2 days", "3× / week"]} v={cadence} set={setCadence} /></div>
