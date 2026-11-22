@@ -3,6 +3,7 @@ import { handle, json, wsOf } from "@/lib/server/http";
 import { enqueue, STEP_NAMES } from "@/lib/server/pipeline";
 import { assertCanCreate } from "@/lib/server/billing";
 import { sanitizeManual, kindOf } from "@/lib/server/uploads";
+import { videoDurationMin } from "@/lib/plans";
 import { soundLayerCount } from "@/lib/sound-design";
 export const dynamic = "force-dynamic";
 export const GET = handle(async (req) => {
@@ -28,10 +29,10 @@ export const POST = handle(async (req) => {
     const used = (await db.jobs(ws, 60)).find((j) => j.channelId === ch.id && j.prompt.trim() === prompt0);
     if (used) return json({ error: "This exact concept was already used for another video on this channel. Generate a new concept so the videos don't look like copies.", code: "repeat_concept", usedBy: (used.blueprint as { youtube_seo_packaging?: { title?: string } } | undefined)?.youtube_seo_packaging?.title || used.id }, 409);
   }
-  await assertCanCreate(ws, "video", { resolution: o.resolution === "1080p" ? "1080p" : "4k", durationMin: o.durationMin === 60 ? 60 : 120 });
+  await assertCanCreate(ws, "video", { resolution: o.resolution === "1080p" ? "1080p" : "4k", durationMin: videoDurationMin(o.durationMin) });
   const job: Job = {
     id: "job_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), workspaceId: ws, channelId: ch.id, niche: b.niche || ch.niche, prompt: String(b.prompt || "").slice(0, 4000),
-    options: { durationMin: o.durationMin === 60 ? 60 : 120, scenes: o.scenes === 6 ? 6 : 4, resolution: o.resolution === "1080p" ? "1080p" : "4k", shorts: o.shorts !== false, publish: o.publish === "draft" ? "draft" : "schedule", manual, visual: ["budget", "upload", "hybrid"].includes(o.visual) ? o.visual : "ai", encoder: ["cpu", "amd", "nvidia"].includes(o.encoder) ? o.encoder : "auto", aiThumb: false, soundLayers: soundLayerCount(o.soundLayers) },
+    options: { durationMin: videoDurationMin(o.durationMin), scenes: o.scenes === 6 ? 6 : 4, resolution: o.resolution === "1080p" ? "1080p" : "4k", shorts: o.shorts !== false, publish: o.publish === "draft" ? "draft" : "schedule", manual, visual: ["budget", "upload", "hybrid"].includes(o.visual) ? o.visual : "ai", encoder: ["cpu", "amd", "nvidia"].includes(o.encoder) ? o.encoder : "auto", aiThumb: false, soundLayers: soundLayerCount(o.soundLayers) },
     status: "queued", steps: STEP_NAMES.map((name) => ({ name, state: "pending", progress: 0 })), logs: [], cost: 0, createdAt: Date.now(), updatedAt: Date.now(),
   };
   await db.addJob(job); enqueue();

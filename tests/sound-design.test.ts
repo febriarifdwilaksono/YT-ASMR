@@ -86,3 +86,15 @@ describe("sound layer budget 1-4", () => {
     expect(soundPlanBrief(4)).toMatch(/exactly 2 layers/);
   });
 });
+
+import { videoDurationMin } from "../lib/plans";
+describe("video duration 1-9 hours", () => {
+  it("accepts whole hours up to 9", () => {
+    expect(videoDurationMin(60)).toBe(60);
+    expect(videoDurationMin(540)).toBe(540);
+    expect(videoDurationMin("300")).toBe(300);
+  });
+  it("falls back to 2 hours for anything else", () => {
+    for (const v of [0, 30, 90, 600, -60, "x", undefined]) expect(videoDurationMin(v)).toBe(120);
+  });
+});

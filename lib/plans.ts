@@ -27,4 +27,12 @@ export const planById = (id?: string) => PLANS.find((p) => p.id === id) ?? PLANS
 
 /** Self-hosted / unlimited mode, used when BILLING_ENABLED is not set. */
 export const UNLIMITED: Plan = { id: "agency", name: "Unlimited (self-hosted)", priceUsd: 0, tagline: "Billing disabled",
-  limits: { channels: Infinity, videosPerMonth: Infinity, members: Infinity, maxResolution: "4k", maxDurationMin: 120, parallelJobs: Infinity }, features: [] };
+  limits: { channels: Infinity, videosPerMonth: Infinity, members: Infinity, maxResolution: "4k", maxDurationMin: 540, parallelJobs: Infinity }, features: [] };
+
+/** Video length choices: whole hours, 1 to 9. */
+export const DURATION_HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** Any requested length → minutes (60-540, whole hours); anything else falls back to 2 hours. */
+export function videoDurationMin(v: unknown) {
+  const n = Number(v);
+  return Number.isInteger(n) && n % 60 === 0 && n >= 60 && n <= 540 ? n : 120;
+}
