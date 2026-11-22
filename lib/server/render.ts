@@ -137,7 +137,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
   // two-pass EBU R128: measure, then apply linear normalization to hit -14 LUFS precisely
   const target = "I=-14:TP=-1.5:LRA=11";
   let stats = "";
-  await run("ffmpeg", ["-hide_banner", "-i", mixed, "-af", `loudnorm=${target}:print_format=json`, "-f", "null", "-"], (l) => { stats += l; });
+  await run("ffmpeg", ["-hide_banner", "-protocol_whitelist", "file,pipe", "-i", mixed, "-af", `loudnorm=${target}:print_format=json`, "-f", "null", "-"], (l) => { stats += l; });
   const m = JSON.parse(stats.slice(stats.lastIndexOf("{"), stats.lastIndexOf("}") + 1));
   log(`ffmpeg    → measured ${m.input_i} LUFS → normalizing to -14 LUFS (2-pass)`);
   const audio = path.join(r.dir, "audio.m4a");

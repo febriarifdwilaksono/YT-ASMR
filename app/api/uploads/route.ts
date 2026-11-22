@@ -4,6 +4,7 @@ import { pipeline } from "stream/promises";
 import { handle, json, wsOf } from "@/lib/server/http";
 import { newUploadId, uploadTarget, kindOf, MAX_UPLOAD_BYTES } from "@/lib/server/uploads";
 import { probeDuration } from "@/lib/server/media";
+import { sniffMatches } from "@/lib/server/magic";
 export const dynamic = "force-dynamic";
 
 /**
@@ -28,6 +29,8 @@ export const POST = handle(async (req) => {
   catch (e) { fs.rmSync(target, { force: true }); throw e; }
   if (!size) { fs.rmSync(target, { force: true }); return json({ error: "empty file" }, 400); }
   const kind = kindOf(id);
+  // the bytes must really be that kind of media before ffprobe/ffmpeg ever read it
+  if (!kind || !sniffMatches(target, kind)) { fs.rmSync(target, { force: true }); return json({ error: `This file is not a real ${kind || "media"} file (its content doesn't match the .${id.split(".").pop()} extension).` }, 415); }
   const duration = kind === "image" ? undefined : await probeDuration(target); // seconds, shown in the UI (loop count)
   return json({ id, kind, name, size, duration }, 201);
 });

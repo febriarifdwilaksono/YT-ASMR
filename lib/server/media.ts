@@ -12,7 +12,9 @@ export const run = (bin: string, args: string[], onLine?: (l: string) => void) =
     p.on("error", rej);
     p.on("close", (code) => (code === 0 ? res() : rej(new Error(`${bin} exited ${code}: ${tail.split("\n").slice(-4).join(" ")}`))));
   });
-export const ffmpeg = (args: string[], onLine?: (l: string) => void) => run("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...args], onLine);
+/** Every input may only be read from local files / pipes: a crafted playlist can't make ffmpeg fetch URLs (SSRF). */
+export const safeInputs = (args: string[]) => args.flatMap((a, i) => (a === "-i" && args[i - 1] !== "lavfi" ? ["-protocol_whitelist", "file,pipe", a] : [a]));
+export const ffmpeg = (args: string[], onLine?: (l: string) => void) => run("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...safeInputs(args)], onLine);
 
 /* ---------- video encoder: CPU (libx264), AMD GPU (AMF), NVIDIA GPU (NVENC), Intel (QSV) ---------- */
 type GpuEncoder = "h264_nvenc" | "h264_amf" | "h264_qsv";
@@ -108,7 +110,7 @@ export async function makeKeyframe(prompt: string, i: number, dir: string, falKe
 /** Duration of a media file in seconds (ffprobe), or 0 if it can't be read. */
 export async function probeDuration(file: string): Promise<number> {
   const out = await new Promise<string>((res) => {
-    const p = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
+    const p = spawn("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
     let o = "";
     p.stdout.on("data", (d) => { o += d.toString(); });
     p.on("error", () => res(""));
@@ -121,7 +123,7 @@ export async function probeDuration(file: string): Promise<number> {
 /** Length of the video stream itself (an uploaded clip can carry a longer audio track than picture). */
 export async function probeVideoDuration(file: string): Promise<number> {
   const out = await new Promise<string>((res) => {
-    const p = spawn("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=duration,nb_frames,r_frame_rate", "-of", "json", file]);
+    const p = spawn("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=duration,nb_frames,r_frame_rate", "-of", "json", file]);
     let o = "";
     p.stdout.on("data", (d) => { o += d.toString(); });
     p.on("error", () => res(""));

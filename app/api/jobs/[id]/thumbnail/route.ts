@@ -5,6 +5,7 @@ import { handle, json, wsOf } from "@/lib/server/http";
 import { LOCAL_DIR } from "@/lib/server/storage";
 import { kieMedia } from "@/lib/server/media-kie";
 import { ffmpeg, probeDuration } from "@/lib/server/media";
+import { sniff } from "@/lib/server/magic";
 import { thumbPrompt, composeThumbnail, hookLines, subLine } from "@/lib/server/thumbnail";
 import { setThumbnail } from "@/lib/server/youtube";
 import { findNiche } from "@/lib/niches";
@@ -35,6 +36,7 @@ export const POST = handle(async (req, { params }) => {
   if (/^image\/(jpeg|png|webp)/.test(ctype)) {
     const buf = Buffer.from(await req.arrayBuffer());
     if (!buf.length || buf.length > 50 * 1024 ** 2) return json({ error: "Image must be between 1 byte and 50 MB." }, 400);
+    if (sniff(buf.subarray(0, 32)) !== "image") return json({ error: "That file is not a real JPG, PNG or WebP image." }, 415); // never hand non-images to ffmpeg
     const tmp = path.join(LOCAL_DIR, `${j.id}_own.${ctype.includes("png") ? "png" : ctype.includes("webp") ? "webp" : "jpg"}`);
     fs.writeFileSync(tmp, buf);
     try { await ffmpeg(["-i", tmp, "-vf", "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720", "-frames:v", "1", "-q:v", "2", out]); }
