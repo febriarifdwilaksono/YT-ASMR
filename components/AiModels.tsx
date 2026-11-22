@@ -12,16 +12,19 @@ const CLAUDE = [
   { id: "claude-opus-5-5", name: "Opus 5.5", inPerM: 4, outPerM: 20 },
 ];
 const TASKS = [
-  { key: "director", label: "AI Director (plan + SEO, 1 call per video)", def: { model: "claude-sonnet-5-5", effort: "medium" }, tokIn: 3000, tokOut: 5000 },
+  { key: "director", label: "AI Director (plan + SEO, 1 call per video)", def: { model: "claude-sonnet-5-5", effort: "medium" }, tokIn: 6000, tokOut: 5000 }, // measured: ≈ $0.04 per video on Sonnet 5.5 (low)
   { key: "brief", label: "Weekly AI brief", def: { model: "claude-haiku-5-5", effort: "low" }, tokIn: 1500, tokOut: 600 },
   { key: "titles", label: "Title variants", def: { model: "claude-haiku-5-5", effort: "low" }, tokIn: 300, tokOut: 400 },
+];
+const OPTIONS = [
+  { model: "claude-haiku-5-5", label: "Budget", note: "about 20× cheaper; good plans, a little less detail" },
+  { model: "claude-sonnet-5-5", label: "Quality", note: "richest sound palettes, titles and descriptions" },
 ];
 // rough multiplier on output tokens: higher effort = more thinking tokens
 const EFFORT_X: Record<string, number> = { low: 0.6, medium: 1, high: 1.8 };
 // sel = which selection slot the card sets; m = which models it lists (the thumbnail slot lists image models)
 const MOD: { sel: keyof KieSelection; m: Modality; label: string; icon: typeof ImageIcon; unitNote: string }[] = [
   { sel: "image", m: "image", label: "Image (scene keyframes)", icon: ImageIcon, unitNote: "per image" },
-  { sel: "thumb", m: "image", label: "Thumbnail picture (one per video: worth a premium model)", icon: ImageIcon, unitNote: "per image" },
   { sel: "video", m: "video", label: "Image → video (scene loops)", icon: Film, unitNote: "per clip" },
   { sel: "sound", m: "sound", label: "Sound (ambient beds & triggers)", icon: AudioLines, unitNote: "per request" },
   { sel: "music", m: "music", label: "Music (music-based niches)", icon: Music, unitNote: "per song" },
@@ -75,21 +78,32 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
             const m = CLAUDE.find((x) => x.id === cur.model)!;
             const est = (t.tokIn * m.inPerM + t.tokOut * EFFORT_X[cur.effort] * m.outPerM) / 1e6;
             const save = async (patch: Partial<typeof cur>) => setS(await post<S>("/api/settings", { claudeTasks: { [t.key]: { ...cur, ...patch } } }, "PUT"));
-            const isRec = cur.model === t.def.model && cur.effort === t.def.effort;
             return (
               <div key={t.key} className="rounded-xl border border-white/10 bg-white/[.02] p-4">
                 <p className="text-sm font-medium text-white">{t.label}</p>
-                <div className="mt-3 flex gap-2">
-                  <select disabled={!canEdit} value={cur.model} onChange={(e) => save({ model: e.target.value })} className="flex-1 rounded-lg border border-white/10 bg-card px-2 py-1.5 text-xs outline-none">{CLAUDE.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-                  <select disabled={!canEdit} value={cur.effort} onChange={(e) => save({ effort: e.target.value })} className="rounded-lg border border-white/10 bg-card px-2 py-1.5 text-xs outline-none">{["low", "medium", "high"].map((x) => <option key={x}>{x}</option>)}</select>
+                {/* two choices only: cheapest or best quality (effort stays low: enough for this task, fewer thinking tokens) */}
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  {OPTIONS.map((o) => {
+                    const om = CLAUDE.find((x) => x.id === o.model)!;
+                    const price = (t.tokIn * om.inPerM + t.tokOut * EFFORT_X.low * om.outPerM) / 1e6;
+                    const on = cur.model === o.model;
+                    return (
+                      <button key={o.model} disabled={!canEdit} onClick={() => save({ model: o.model, effort: "low" })}
+                        className={`rounded-lg border px-3 py-2 text-left disabled:opacity-50 ${on ? "border-indigo-400/60 bg-indigo-500/15" : "border-white/10 hover:bg-white/5"}`}>
+                        <p className="text-xs font-medium text-white">{o.label}</p>
+                        <p className="text-[11px] text-white/50">{om.name}</p>
+                        <p className="mt-1 font-mono text-xs text-emerald-400">≈ ${price < 0.01 ? price.toFixed(4) : price.toFixed(3)}<span className="text-white/35"> {t.key === "director" ? "per video" : "per call"}</span></p>
+                        <p className="mt-1 text-[10px] leading-snug text-white/40">{o.note}</p>
+                      </button>
+                    );
+                  })}
                 </div>
-                <p className="mt-2 font-mono text-xs text-emerald-400">≈ ${est < 0.01 ? est.toFixed(4) : est.toFixed(3)} <span className="text-white/35">per call (estimate)</span></p>
-                <div className="mt-2 flex flex-wrap gap-1">{isRec ? <Badge tone="indigo">Recommended</Badge> : <button onClick={() => save(t.def)} className="text-[11px] text-indigo-300 hover:underline">Reset to recommended</button>}{cur.model === "claude-haiku-5-5" && <Badge tone="green">Cheapest</Badge>}</div>
+                {!OPTIONS.some((o) => o.model === cur.model) && <p className="mt-2 text-[11px] text-amber-300">Now: {m.name} ({cur.effort}), ≈ ${est.toFixed(3)} per call. Pick one of the two above.</p>}
               </div>
             );
           })}
         </div>
-        <p className="px-5 pb-5 text-[11px] text-white/35">Prices: Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20 per million input / output tokens. Effort = how much the model thinks: higher is better quality but more output tokens. Actual costs are recorded per video in the job.</p>
+        <p className="px-5 pb-5 text-[11px] text-white/35">Prices: Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10 per million input / output tokens. Estimates use low effort; actual costs are recorded per video in the job.</p>
       </Card>
 
       {MOD.map(({ sel: slot, m, label, icon: Icon, unitNote }) => (
