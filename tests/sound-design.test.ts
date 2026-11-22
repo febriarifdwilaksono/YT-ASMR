@@ -56,3 +56,24 @@ describe("auto mastering", () => {
     expect(masterFilter(masterFor("Rain Sounds"))).toMatch(/^highpass=f=20:p=2,equalizer=f=4200/);
   });
 });
+
+describe("capSoundLayers", () => {
+  it("keeps at most 4 paid layers: 2 loudest beds + triggers", async () => {
+    const { capSoundLayers } = await import("@/lib/sound-design");
+    const aa = {
+      continuous_bed: [{ n: "a", volume_db: -14 }, { n: "sig", volume_db: -6 }, { n: "c", volume_db: -10 }, { n: "d", volume_db: -20 }],
+      random_triggers: ["t1", "t2", "t3", "t4", "t5", "t6"],
+    };
+    expect(capSoundLayers(aa)).toBe(6);
+    expect(aa.continuous_bed.map((b) => b.n)).toEqual(["sig", "c"]);
+    expect(aa.random_triggers).toEqual(["t1", "t2"]);
+  });
+  it("one bed leaves room for 3 triggers; small plans untouched", async () => {
+    const { capSoundLayers } = await import("@/lib/sound-design");
+    const one = { continuous_bed: [{ volume_db: -6 }], random_triggers: [1, 2, 3, 4] };
+    expect(capSoundLayers(one)).toBe(1);
+    expect(one.random_triggers).toEqual([1, 2, 3]);
+    const small = { continuous_bed: [{ volume_db: -6 }], random_triggers: [1] };
+    expect(capSoundLayers(small)).toBe(0);
+  });
+});

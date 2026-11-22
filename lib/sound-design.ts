@@ -297,5 +297,20 @@ SOUND IDENTITY:
 - At least half of the random_triggers are sounds that only this concept has. Stock layers (gutter drips, wood creaks, wind through pines, distant thunder, fireplace crackle) only when the concept itself names them.
 - Character must follow the concept: a drizzle is light, sparse and bright; a downpour is dense and loud; indoors is muffled and warm; open air is wide and airy.
 - elevenlabs_sfx_prompt: plain words a sound generator understands, 12-35 words, English: the sound source + the surface/material + where the listener is + intensity/rhythm + texture. NO microphone or engineering terms (binaural, ORTF, KU100, HRTF, RT60, proximity effect, metres): the generator ignores them. Beds steady and loopable; triggers single 3-8 s events with a natural decay.
-- Depth: 2-4 beds at different distances, 3-6 triggers. Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
+- Budget: at most 4 sound layers in total (every layer is a paid generation): 1-2 beds (the signature bed first) and 2-3 triggers, the most characteristic first. Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
+}
+
+/** Most sound generations one video may request (beds + triggers): each one is a paid kie.ai/ElevenLabs call. */
+export const MAX_SOUND_LAYERS = 4;
+
+/**
+ * Keep at most MAX_SOUND_LAYERS paid sound layers: up to 2 beds (the loudest, so the signature bed stays) and the
+ * rest triggers (first ones, the model lists the most important first). Returns how many were dropped.
+ */
+export function capSoundLayers<B extends { volume_db: number }, T>(aa: { continuous_bed: B[]; random_triggers: T[] }, max = MAX_SOUND_LAYERS) {
+  const before = aa.continuous_bed.length + aa.random_triggers.length;
+  const beds = [...aa.continuous_bed].sort((a, b) => b.volume_db - a.volume_db).slice(0, Math.min(2, max));
+  aa.continuous_bed = aa.continuous_bed.filter((b) => beds.includes(b)); // keep the model's order
+  aa.random_triggers = aa.random_triggers.slice(0, Math.max(0, max - aa.continuous_bed.length));
+  return before - aa.continuous_bed.length - aa.random_triggers.length;
 }

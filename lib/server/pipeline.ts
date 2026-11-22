@@ -15,7 +15,7 @@ import { notify } from "./notify";
 import { billingEnabled, effectivePlan } from "./billing";
 import { LOCAL_DIR, storageKind, putFile, keyFor } from "./storage";
 import { uploadPath, kindOf } from "./uploads";
-import { enhanceSoundPrompt, profileFor, masterFor } from "@/lib/sound-design";
+import { enhanceSoundPrompt, profileFor, masterFor, capSoundLayers, MAX_SOUND_LAYERS } from "@/lib/sound-design";
 import { runAsJob, checkStop, StopError, stopRequestedHere } from "./job-context";
 import { autopilotTick } from "./autopilot";
 import { diskSpace, renderNeedBytes, gb } from "./disk";
@@ -242,6 +242,8 @@ async function execute(job: Job) {
     const aiBeds = man.aiBeds ?? !man.beds?.length, aiTriggers = man.aiTriggers ?? !man.triggers?.length;
     if (!aiBeds) aa.continuous_bed = [];
     if (!aiTriggers) aa.random_triggers = [];
+    const capped = capSoundLayers(aa); // older blueprints asked for up to 10 paid layers; your own uploads are free and not counted
+    if (capped) log(`sound     ${capped} extra layer(s) skipped: max ${MAX_SOUND_LAYERS} sound generations per video`);
     const total = Math.max(1, aa.continuous_bed.length + aa.random_triggers.length);
     // Sound design: every AI sound prompt gets the niche's mic/space/stereo/noise-floor descriptors (see lib/sound-design.ts)
     for (const b of aa.continuous_bed) b.elevenlabs_sfx_prompt = enhanceSoundPrompt(b.elevenlabs_sfx_prompt, job.niche, "bed");

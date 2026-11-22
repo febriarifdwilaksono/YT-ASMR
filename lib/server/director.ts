@@ -5,7 +5,7 @@ import { claudeBlueprint, BlueprintSchema } from "./claude";
 import { metaChat, META_TEXT_MODEL } from "./meta";
 import { claudeTask, primaryOrder, llmText } from "./llm";
 import { pickAngle, angleChoices, titleClash, offConcept, fitTitle, TITLE_MIN, TITLE_MAX } from "@/lib/title-angles";
-import { directorSoundBrief, signatureFirst } from "@/lib/sound-design";
+import { directorSoundBrief, signatureFirst, capSoundLayers, MAX_SOUND_LAYERS } from "@/lib/sound-design";
 
 export interface Blueprint {
   project_metadata: { niche_category: string; target_duration_minutes: number; use_native_video_audio: boolean; mood_keywords: string[] };
@@ -97,6 +97,8 @@ export async function direct(opts: DirectOpts, s: Settings, log: (m: string) => 
   const bp = await directRaw(opts, avoid, extra + soundExtra, s, log, onCost);
   const sw = signatureFirst(bp.audio_architecture.continuous_bed, opts.prompt, opts.niche);
   if (sw) log(`director  sound: "${sw.to}" made the loudest bed (the concept's own sound) instead of the generic "${sw.from}"`);
+  const cut = capSoundLayers(bp.audio_architecture);
+  if (cut) log(`director  sound: ${cut} extra layer(s) dropped, max ${MAX_SOUND_LAYERS} sound generations per video`);
   log(`director  sound palette: ${bp.audio_architecture.continuous_bed.map((b) => `${b.layer_name} ${b.volume_db}dB`).join(" · ")} | triggers: ${bp.audio_architecture.random_triggers.map((t) => t.trigger_name).join(", ")}`);
   await distinctTitle(bp, opts, avoid, choices.map((c) => c.audience), s, log, onCost);
   return bp;
