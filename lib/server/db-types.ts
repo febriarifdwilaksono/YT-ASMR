@@ -62,6 +62,10 @@ export interface JobCheckpoint {
   thumbDone?: boolean;
   /** where the kept thumbnail picture (<job>_base.jpg) came from: a paid AI image (kept across re-renders) or a video frame */
   thumbBase?: "ai" | "frame";
+  /** second of the video the thumbnail picture was taken from */
+  thumbAt?: number;
+  /** frames already offered by "Other frame", so the next press shows a new one */
+  thumbUsed?: number[];
 }
 export interface Settings {
   geminiKey?: string; openaiKey?: string; falKey?: string; elevenKey?: string; webhookUrl?: string;

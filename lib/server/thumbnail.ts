@@ -98,3 +98,43 @@ export async function composeThumbnail(base: string, out: string, lines: string[
   } finally { for (const f of tmp) fs.rmSync(f, { force: true }); }
   return out;
 }
+
+/** One frame's look, from ffmpeg signalstats + blurdetect: higher = better thumbnail picture. */
+export function frameScore(m: Record<string, number>) {
+  const yavg = m["lavfi.signalstats.YAVG"] ?? 0, low = m["lavfi.signalstats.YLOW"] ?? 0, high = m["lavfi.signalstats.YHIGH"] ?? 0;
+  const sat = m["lavfi.signalstats.SATAVG"] ?? 0, blur = m["lavfi.blur"] ?? 5;
+  const contrast = Math.max(0, high - low) / 255;        // light and dark in the same picture
+  const color = Math.min(1, sat / 60);                    // rich color reads at small sizes
+  const exposure = 1 - Math.min(1, Math.abs(yavg - 110) / 110); // not black, not washed out
+  const sharp = 1 - Math.min(1, blur / 12);               // motion-blurred frames look cheap
+  return +(contrast * 1 + color * 0.8 + exposure * 1.2 + sharp * 0.8).toFixed(4);
+}
+
+/**
+ * The thumbnail picture is taken from the finished video itself (no outside or AI-generated image): 12 moments spread
+ * over the video are scored on exposure, contrast, color and sharpness, and the best one is saved at 1920x1080.
+ * `avoid` = seconds already used (the "new frame" button picks a different moment).
+ */
+export async function bestFrame(video: string, seconds: number, out: string, avoid: number[] = []) {
+  const work = path.dirname(out);
+  const n = 12, span = Math.max(1, seconds);
+  let times = Array.from({ length: n }, (_, k) => Math.max(0.5, span * (0.06 + (0.88 * k) / (n - 1))));
+  const far = times.filter((t) => avoid.every((a) => Math.abs(a - t) > Math.max(2, span * 0.04)));
+  // every moment already offered: try the in-between moments instead
+  times = far.length ? far : times.map((t) => Math.min(span - 0.5, t + (span * 0.44) / (n - 1)));
+  let best = { at: times[0], score: -1 };
+  for (const [k, at] of times.entries()) {
+    const stats = path.join(work, `.frame_${k}_${Date.now()}.txt`);
+    const rel = path.relative(process.cwd(), stats).split(path.sep).join("/"); // filter args can't hold a Windows drive colon
+    try {
+      await ffmpeg(["-ss", at.toFixed(2), "-i", video, "-frames:v", "1", "-vf", `scale=480:-2,signalstats,blurdetect=block_width=32:block_height=32,metadata=print:file=${rel}`, "-f", "null", "-"]);
+      const m: Record<string, number> = {};
+      for (const line of fs.readFileSync(stats, "utf8").split(/\r?\n/)) { const [key, v] = line.split("="); if (v !== undefined && isFinite(+v)) m[key] = +v; }
+      const score = frameScore(m);
+      if (score > best.score) best = { at, score };
+    } catch { /* unreadable moment: skip it */ }
+    finally { fs.rmSync(stats, { force: true }); }
+  }
+  await ffmpeg(["-ss", best.at.toFixed(2), "-i", video, "-frames:v", "1", "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080", "-q:v", "2", out]);
+  return best;
+}

@@ -4,7 +4,7 @@ import os from "os";
 import { db, type Job } from "./db";
 import { direct } from "./director";
 import { makeKeyframe, makeClip, makeSfx, makeWhisper, stillToLoop, seamlessLoop, ffmpeg } from "./media";
-import { thumbPrompt, composeThumbnail, hookLines, subLine } from "./thumbnail";
+import { composeThumbnail, hookLines, subLine, bestFrame } from "./thumbnail";
 import { kieMedia } from "./media-kie";
 import { findNiche } from "@/lib/niches";
 import { render } from "./render";
@@ -287,10 +287,9 @@ async function execute(job: Job) {
       beds, triggers, master: masterFor(job.niche), encoder: job.options.encoder,
     }, log, (p) => prog(cur)(storageKind() === "s3" ? p * 0.85 : p));
     if (!prevRender) {
-      // a fresh render wrote a plain frame as <id>.jpg: the designed thumbnail must be made again (a kept AI picture is
-      // reused for free; a picture taken from the old video, e.g. a 720p preview, is taken again from the new one)
+      // a fresh render wrote a plain frame as <id>.jpg: the designed thumbnail is made again from the NEW video's best frame
       ck.thumbDone = false;
-      if (ck.thumbBase !== "ai") fs.rmSync(path.join(OUT, `${id}_base.jpg`), { force: true });
+      fs.rmSync(path.join(OUT, `${id}_base.jpg`), { force: true });
     }
     ck.render = { ...r, key: renderKey }; persist(true);
     // keep what earlier runs recorded (YouTube id, schedule, privacy, Shorts ids, risk): only the file links are refreshed
@@ -321,36 +320,25 @@ async function execute(job: Job) {
     const risk = Math.min(100, (bp.visual_scenes.length < 4 ? 30 : 5) + (sameTitle ? 40 : 0) + (aa.random_triggers.length + (man.triggers?.length || 0) === 0 ? 20 : 0));
     log(`originality ${risk < 30 ? "✓" : "⚠"} reused-content risk ${risk}% (${risk < 30 ? "LOW" : "REVIEW"})`);
     const seo = bp.youtube_seo_packaging;
-    // Designed thumbnail: AI picture (or a frame of the video) + color grade + big hook text. Replaces the plain frame.
+    // Designed thumbnail: the best frame of the video + color grade + big hook text. Replaces the plain frame.
     // A clean copy of the picture is kept (<job>_base.jpg) so the text can be changed later without paying again.
     if (!ck.thumbDone) {
       try {
         checkStop();
         const base = path.join(OUT, `${id}_base.jpg`);
-        let source = ck.thumbBase === "ai" ? "AI picture" : "video frame";
+        const source = ck.thumbBase === "ai" ? "AI picture" : "video frame";
         if (!have(base)) {
           ck.thumbBase = undefined;
-          let pic: string | null = null;
-          if (job.options.aiThumb !== false && kie && !preview) { // preview tests use a free frame
-            try {
-              pic = await kie.thumbnail(thumbPrompt(seo.thumbnail_prompt || bp.visual_scenes[0].image_prompt_flux), path.join(dir, "thumb_ai.png"));
-              source = "AI picture"; ck.thumbBase = "ai";
-            } catch (e) {
-              if (e instanceof StopError) throw e;
-              log(`thumb     ⚠ AI picture failed (${(e as Error).message.slice(0, 100)}): using a frame of the video, still with the text`);
-            }
-          }
-          if (!pic) {
-            ck.thumbBase = "frame";
-            pic = path.join(dir, "thumb_frame.png");
-            await ffmpeg(["-ss", String(Math.min(30, r.total / 3)), "-i", r.final, "-frames:v", "1", pic]);
-          }
-          await ffmpeg(["-i", pic, "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080", "-q:v", "2", base]);
+          // the picture always comes from this video itself (no outside or AI image): the best-looking of 12 moments
+          ck.thumbBase = "frame";
+          const f = await bestFrame(r.final, r.total, base);
+          ck.thumbAt = f.at;
+          log(`thumb     ✓ best frame of the video at ${Math.floor(f.at / 60)}:${String(Math.floor(f.at % 60)).padStart(2, "0")} (exposure, contrast, color, sharpness)`);
         }
         const hook = hookLines(seo.shorts_hook_caption || seo.title), sub = subLine(job.options.durationMin, findNiche(job.niche)?.category);
         await composeThumbnail(base, r.thumb, hook, sub);
         if (job.output?.storage === "s3" && job.output.keys?.[path.basename(r.thumb)]) await putFile(r.thumb, job.output.keys[path.basename(r.thumb)]);
-        ck.thumbDone = true; ck.thumbBase = ck.thumbBase ?? (source === "AI picture" ? "ai" : "frame"); await persist(true);
+        ck.thumbDone = true; ck.thumbBase = ck.thumbBase ?? "frame"; await persist(true);
         log(`thumb     ✓ designed thumbnail (${source}): "${hook.join(" ")}" · ${sub}`);
       } catch (e) {
         if (e instanceof StopError) throw e;

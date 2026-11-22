@@ -8,7 +8,7 @@ import ManualAssets, { emptyManual, manualPayload, type ManualState } from "./Ma
 import { findNiche } from "@/lib/niches";
 import { type Channel } from "@/lib/data";
 import { api, post } from "@/lib/api";
-import { estimateVideoCost, DEFAULT_SELECTION, KIE_MODELS, unitCostUsd, type KieSelection } from "@/lib/kie-catalog";
+import { estimateVideoCost, DEFAULT_SELECTION, type KieSelection } from "@/lib/kie-catalog";
 
 const PRESETS = [
   { e: "🌧️", l: "Rain & Thunder", n: "Rain and Thunderstorm Sounds", p: "A secluded pine cabin during a heavy midnight thunderstorm. Rain streaks down a fogged window, a warm reading lamp glows inside, distant thunder rolls every few minutes. 4 scenes: window close-up, porch with dripping gutter, forest canopy in rain, cozy bed with rain beyond the glass." },
@@ -30,7 +30,6 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const [scenes, setScenes] = useState<"4 Scenes" | "6 Scenes">("4 Scenes");
   const [sounds, setSounds] = useState<"1" | "2" | "3" | "4">("2");
   const [shorts, setShorts] = useState(true);
-  const [aiThumb, setAiThumb] = useState(true); // designed AI thumbnail (one extra AI image per video)
   const [mode, setMode] = useState<"Prime-Time 21:00" | "Private Draft">("Prime-Time 21:00");
   const [manual, setManual] = useState<ManualState>(emptyManual);
   const [visual, setVisual] = useState<"AI Video" | "Hybrid" | "Budget">("AI Video");
@@ -114,7 +113,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
     setSubmitting(true);
     const queueing = busy;
     if (!queueing) { setErr(null); setResult(null); setTitle(null); setJobBp(null); setProg([0, 0, 0, 0, 0]); setRunning(true); setLogs(true); }
-    const options = { durationMin: dur === "60 Mins" ? 60 : 120, scenes: nSc, resolution: res === "1080p" ? "1080p" : "4k", shorts, publish: mode === "Private Draft" ? "draft" : "schedule", manual: manualPayload(manual, nSc), visual: !aiVideo ? "upload" : visual === "Budget" ? "budget" : visual === "Hybrid" ? "hybrid" : "ai", encoder, aiThumb, soundLayers: Number(sounds) };
+    const options = { durationMin: dur === "60 Mins" ? 60 : 120, scenes: nSc, resolution: res === "1080p" ? "1080p" : "4k", shorts, publish: mode === "Private Draft" ? "draft" : "schedule", manual: manualPayload(manual, nSc), visual: !aiVideo ? "upload" : visual === "Budget" ? "budget" : visual === "Hybrid" ? "hybrid" : "ai", encoder, aiThumb: false, soundLayers: Number(sounds) };
     let first: JobDTO | null = null, made = 0;
     try {
       for (let k = 0; k < count; k++) {
@@ -149,14 +148,14 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   useEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(presetKey) || "null");
-      if (p) { setDur(p.dur ?? "120 Mins"); setRes(p.res ?? "4K 24fps"); setScenes(p.scenes ?? "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setAiThumb(p.aiThumb ?? true); setSounds(p.sounds ?? "2"); }
+      if (p) { setDur(p.dur ?? "120 Mins"); setRes(p.res ?? "4K 24fps"); setScenes(p.scenes ?? "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setSounds(p.sounds ?? "2"); }
     } catch { /* storage blocked or bad JSON */ }
     loadedPreset.current = presetKey;
   }, [presetKey]);
   useEffect(() => {
     if (loadedPreset.current !== presetKey) return; // don't save the previous channel's values under the new channel
-    try { localStorage.setItem(presetKey, JSON.stringify({ dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb, sounds })); } catch { /* storage blocked */ }
-  }, [presetKey, dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb, sounds]);
+    try { localStorage.setItem(presetKey, JSON.stringify({ dur, res, scenes, visual, aiVideo, shorts, mode, sounds })); } catch { /* storage blocked */ }
+  }, [presetKey, dur, res, scenes, visual, aiVideo, shorts, mode, sounds]);
   // Continue a failed job: finished steps, downloaded files and in-flight kie.ai tasks are reused, so nothing is paid twice.
   const resume = async () => {
     if (!jobId) return;
@@ -167,15 +166,13 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const overall = Math.round(prog.reduce((a, b) => a + b, 0) / 5);
   const fallbackCost = ((dur === "120 Mins" ? 0.42 : 0.28) * (res === "4K 24fps" ? 1 : 0.7) * (scenes === "6 Scenes" ? 1.3 : 1) + (shorts ? 0.04 : 0));
   // sound layers: the AI Director writes up to 4 beds + 6 triggers, typically ~8 paid sound generations
-  const kieEst = kieCfg?.kieKey ? estimateVideoCost({ ...DEFAULT_SELECTION, ...(kieCfg.kieModels || {}) }, nSc, 8, kieCfg.kiePrices || {}, visual === "Budget", !aiVideo, visual === "Hybrid" ? 1 : nSc) : null;
+  const kieEst = kieCfg?.kieKey ? estimateVideoCost({ ...DEFAULT_SELECTION, ...(kieCfg.kieModels || {}) }, nSc, Number(sounds), kieCfg.kiePrices || {}, visual === "Budget", !aiVideo, visual === "Hybrid" ? 1 : nSc) : null;
   // ETA from this machine's own finished jobs with the same length and resolution (median), else a rough first guess
   const durMin = dur === "60 Mins" ? 60 : 120, resKey = res === "1080p" ? "1080p" : "4k";
   const past = history.filter((h) => h.options?.durationMin === durMin && h.options?.resolution === resKey && h.timing?.[0]?.start && h.timing?.[4]?.end).map((h) => (h.timing![4].end! - h.timing![0].start!) / 60e3).sort((a, b) => a - b).slice(-7);
   const eta = past.length ? `~${Math.round(past[Math.floor(past.length / 2)])} min (from your last ${past.length} video${past.length > 1 ? "s" : ""})` : `~${Math.round((visual === "Budget" || !aiVideo ? 4 : visual === "Hybrid" ? 8 : 15) + (resKey === "4k" ? 20 : 8) + durMin / 8)} min (first-run estimate, incl. upload)`;
   // + the thumbnail picture (dedicated model, default Seedream)
-  const thumbModel = KIE_MODELS.find((m) => m.key === (kieCfg?.kieModels?.thumb ?? DEFAULT_SELECTION.thumb));
-  const thumbCost = aiThumb && kieEst && thumbModel ? unitCostUsd(thumbModel, kieCfg?.kiePrices?.[thumbModel.key]) ?? 0 : 0;
-  const cost = ((kieEst ? kieEst.total : fallbackCost) + thumbCost).toFixed(2) + (kieEst && !kieEst.complete ? "+" : "");
+  const cost = (kieEst ? kieEst.total : fallbackCost).toFixed(2) + (kieEst && !kieEst.complete ? "+" : "");
 
   return (
     <div className="space-y-6">
@@ -234,7 +231,6 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
               })}
             </span>
           </span>
-          <span className="flex items-center gap-2 text-white/45" title="On: a separate AI picture made for the thumbnail (one image, about $0.03 with Seedream), color-graded with big hook text. Off: a frame from the video gets the same design for free. You can change it later in the job panel.">AI Thumbnail <Toggle on={aiThumb} set={setAiThumb} /></span>
           <span className="flex items-center gap-2 text-white/45" title="On: a 45 s vertical Short is cut from scene 1 and uploaded as its own video (same privacy / schedule) with a link to the full video.">Auto Shorts 9:16 <Toggle on={shorts} set={setShorts} /></span>
           <span className="flex items-center gap-2 text-white/45">Publish <Seg opts={["Prime-Time 21:00", "Private Draft"]} v={mode} set={setMode} />{mode === "Prime-Time 21:00" && <span className="text-[10px] text-white/35" title="21:00 New York time, converted to your clock">= {primeLocal()} your time</span>}</span>
         </div>

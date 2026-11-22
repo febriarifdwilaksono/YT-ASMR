@@ -1,19 +1,19 @@
 "use client";
 import { useRef, useState } from "react";
-import { Loader2, Sparkles, Type, Upload as UploadIcon } from "lucide-react";
+import { Film, Loader2, Type, Upload as UploadIcon } from "lucide-react";
 import { api, post } from "@/lib/api";
 
 /**
  * Thumbnail of a finished video: preview plus three ways to change it. Each one also updates the video on YouTube
- * when it is already uploaded: new text on the same picture (free), a new AI picture (one kie.ai image), or your own image.
+ * when it is already uploaded: new text on the same picture, another good frame of the video (both free), or your own image.
  */
 export default function ThumbnailEditor({ jobId, src, version, onChanged, notify }: { jobId: string; src?: string; version: number; onChanged: () => void; notify?: (s: string) => void }) {
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState<"" | "text" | "ai" | "own">("");
+  const [busy, setBusy] = useState<"" | "text" | "frame" | "own">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [bust, setBust] = useState(version);
   const file = useRef<HTMLInputElement>(null);
-  const run = async (kind: "text" | "ai" | "own", call: () => Promise<{ note?: string; youtube?: string; error?: string }>) => {
+  const run = async (kind: "text" | "frame" | "own", call: () => Promise<{ note?: string; youtube?: string; error?: string }>) => {
     setBusy(kind); setMsg(null);
     try {
       const r = await call();
@@ -31,7 +31,7 @@ export default function ThumbnailEditor({ jobId, src, version, onChanged, notify
       <input value={text} onChange={(e) => setText(e.target.value)} maxLength={40} placeholder="Big text (2-4 words), e.g. RAIN ON TIN ROOF. Empty = AI's hook" className="w-full rounded-lg border border-white/10 bg-white/[.03] px-3 py-2 text-xs text-white outline-none focus:border-indigo-500/50" />
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
         <button disabled={!!busy} onClick={() => run("text", () => post(`/api/jobs/${jobId}/thumbnail`, { mode: "text", text }))} className={btn} title="Put the text on the same picture again. Free.">{busy === "text" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Type className="h-3.5 w-3.5" />}Change text</button>
-        <button disabled={!!busy} onClick={() => { if (confirm("Make a new AI picture for the thumbnail? It costs one kie.ai image (about $0.03 with Seedream).")) run("ai", () => post(`/api/jobs/${jobId}/thumbnail`, { mode: "ai", text })); }} className={btn} title="New AI picture + text (one kie.ai image)">{busy === "ai" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}New AI picture</button>
+        <button disabled={!!busy} onClick={() => run("frame", () => post(`/api/jobs/${jobId}/thumbnail`, { mode: "frame", text }))} className={btn} title="Another good-looking moment of this video + text. Free.">{busy === "frame" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Film className="h-3.5 w-3.5" />}Other frame</button>
         <button disabled={!!busy} onClick={() => file.current?.click()} className={btn} title="Use your own image as it is (resized to 1280x720)">{busy === "own" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <UploadIcon className="h-3.5 w-3.5" />}Upload own</button>
       </div>
       <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => {
