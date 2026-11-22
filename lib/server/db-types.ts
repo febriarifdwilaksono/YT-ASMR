@@ -11,7 +11,9 @@ export interface Job {
     /** render engine: auto (GPU for 4K), cpu, amd (AMF), nvidia (NVENC) */
     encoder?: "auto" | "cpu" | "amd" | "nvidia";
     /** designed AI thumbnail (default on); off = a graded frame from the video with the same text design */
-    aiThumb?: boolean };
+    aiThumb?: boolean;
+    /** paid AI sound generations (beds + triggers), 1-4; default 2 */
+    soundLayers?: number };
   status: "queued" | "running" | "done" | "error";
   steps: { name: string; state: StepState; progress: number }[];
   logs: string[]; blueprint?: unknown; output?: { video?: string; thumbnail?: string; shorts?: string[]; youtubeId?: string; storage?: "local" | "s3"; keys?: Record<string, string>; bytes?: number;

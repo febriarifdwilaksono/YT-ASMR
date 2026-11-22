@@ -28,6 +28,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const [dur, setDur] = useState<"60 Mins" | "120 Mins">("120 Mins");
   const [res, setRes] = useState<"4K 24fps" | "1080p">("4K 24fps");
   const [scenes, setScenes] = useState<"4 Scenes" | "6 Scenes">("4 Scenes");
+  const [sounds, setSounds] = useState<"1" | "2" | "3" | "4">("2");
   const [shorts, setShorts] = useState(true);
   const [aiThumb, setAiThumb] = useState(true); // designed AI thumbnail (one extra AI image per video)
   const [mode, setMode] = useState<"Prime-Time 21:00" | "Private Draft">("Prime-Time 21:00");
@@ -113,7 +114,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
     setSubmitting(true);
     const queueing = busy;
     if (!queueing) { setErr(null); setResult(null); setTitle(null); setJobBp(null); setProg([0, 0, 0, 0, 0]); setRunning(true); setLogs(true); }
-    const options = { durationMin: dur === "60 Mins" ? 60 : 120, scenes: nSc, resolution: res === "1080p" ? "1080p" : "4k", shorts, publish: mode === "Private Draft" ? "draft" : "schedule", manual: manualPayload(manual, nSc), visual: !aiVideo ? "upload" : visual === "Budget" ? "budget" : visual === "Hybrid" ? "hybrid" : "ai", encoder, aiThumb };
+    const options = { durationMin: dur === "60 Mins" ? 60 : 120, scenes: nSc, resolution: res === "1080p" ? "1080p" : "4k", shorts, publish: mode === "Private Draft" ? "draft" : "schedule", manual: manualPayload(manual, nSc), visual: !aiVideo ? "upload" : visual === "Budget" ? "budget" : visual === "Hybrid" ? "hybrid" : "ai", encoder, aiThumb, soundLayers: Number(sounds) };
     let first: JobDTO | null = null, made = 0;
     try {
       for (let k = 0; k < count; k++) {
@@ -148,14 +149,14 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   useEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(presetKey) || "null");
-      if (p) { setDur(p.dur ?? "120 Mins"); setRes(p.res ?? "4K 24fps"); setScenes(p.scenes ?? "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setAiThumb(p.aiThumb ?? true); }
+      if (p) { setDur(p.dur ?? "120 Mins"); setRes(p.res ?? "4K 24fps"); setScenes(p.scenes ?? "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setAiThumb(p.aiThumb ?? true); setSounds(p.sounds ?? "2"); }
     } catch { /* storage blocked or bad JSON */ }
     loadedPreset.current = presetKey;
   }, [presetKey]);
   useEffect(() => {
     if (loadedPreset.current !== presetKey) return; // don't save the previous channel's values under the new channel
-    try { localStorage.setItem(presetKey, JSON.stringify({ dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb })); } catch { /* storage blocked */ }
-  }, [presetKey, dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb]);
+    try { localStorage.setItem(presetKey, JSON.stringify({ dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb, sounds })); } catch { /* storage blocked */ }
+  }, [presetKey, dur, res, scenes, visual, aiVideo, shorts, mode, aiThumb, sounds]);
   // Continue a failed job: finished steps, downloaded files and in-flight kie.ai tasks are reused, so nothing is paid twice.
   const resume = async () => {
     if (!jobId) return;
@@ -221,6 +222,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
           <span className="flex items-center gap-2 text-white/45">Duration <Seg opts={["60 Mins", "120 Mins"]} v={dur} set={setDur} /></span>
           <span className="flex items-center gap-2 text-white/45">Resolution <Seg opts={["4K 24fps", "1080p"]} v={res} set={setRes} /></span>
           <span className="flex items-center gap-2 text-white/45">Chapters <Seg opts={["4 Scenes", "6 Scenes"]} v={scenes} set={setScenes} /></span>
+          <span className="flex items-center gap-2 text-white/45" title="How many AI sounds are generated (each one is a paid request). 1 = one complete ambience, no accents. 2 = ambience + 1 accent (recommended). 3 = ambience + 2 accents. 4 = 2 ambience layers + 2 accents. Accents play at random times, each hit varied in pitch, level, pan and distance, so even 2 sounds stay natural for hours.">Sounds <Seg opts={["1", "2", "3", "4"]} v={sounds} set={setSounds} /></span>
           <span className="flex items-center gap-2 text-white/45" title="On: AI makes the visuals. Off: no AI visuals at all; you must upload a video for every scene (Manual assets).">AI Video <Toggle on={aiVideo} set={setAiVideo} /></span>
           {aiVideo && <span className="flex items-center gap-2 text-white/45" title="AI Video: AI image + AI video clip for every scene. Hybrid: scene 1 gets an AI video clip (first impression), the other scenes are AI images with free camera motion (about 65% cheaper). Budget: cheapest AI image (Z-Image, ~$0.004) + free camera motion, no video API. Best when the sound is what matters.">Visuals <Seg opts={["AI Video", "Hybrid", "Budget"]} v={visual} set={setVisual} /></span>}
           <span className="flex items-center gap-2 text-white/45">Render

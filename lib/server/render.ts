@@ -100,6 +100,8 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     graph.push(`[${idx}:a]atrim=0:${total},aformat=channel_layouts=stereo,volume=${b.db}dB[b${idx}]`); mix.push(`[b${idx}]`); idx++;
   }
   const rand = rng(r.jobId.split("").reduce((a, c) => a + c.charCodeAt(0), 7));
+  // separate stream for per-hit variation, so trigger timing of earlier renders stays the same
+  const vary = rng(r.jobId.split("").reduce((a, c) => a + c.charCodeAt(0), 11));
   for (const t of r.triggers) {
     const times: number[] = [];
     // guard against odd intervals from the AI Director (0 would loop forever, tiny ones would add thousands of streams)
@@ -108,7 +110,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     if (!times.length) continue;
     inputs.push("-i", t.file);
     const src = idx++;
-    graph.push(`[${src}:a]aformat=channel_layouts=stereo,volume=${t.db}dB,asplit=${times.length}${times.map((_, k) => `[t${src}_${k}]`).join("")}`);
+    graph.push(`[${src}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${t.db}dB,asplit=${times.length}${times.map((_, k) => `[t${src}_${k}]`).join("")}`);
     const farShare = (r.master ?? DEFAULT_MASTER).farShare;
     times.forEach((at, k) => {
       const p = t.pan ? rand() : 0.5;
@@ -116,10 +118,13 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
       // distance cue: some hits sit far away (air absorption = fewer highs, quieter), the rest stay close and crisp
       const far = rand() < farShare;
       const dist = far ? `,lowpass=f=${Math.round(3500 + rand() * 3000)},volume=-${(3 + rand() * 4).toFixed(1)}dB` : "";
-      graph.push(`[t${src}_${k}]pan=stereo|c0=${(1.6 * (1 - p)).toFixed(2)}*c0|c1=${(1.6 * p).toFixed(2)}*c1${dist},adelay=${ms}|${ms}[o${src}_${k}]`);
+      // every hit a little different (one clip replayed for hours must not sound copy-pasted): pitch ±5%, level ±2.5 dB
+      const pitch = 0.95 + vary() * 0.1, lvl = (vary() * 5 - 2.5).toFixed(1);
+      const hit = `asetrate=${Math.round(48000 * pitch)},aresample=48000,volume=${lvl}dB,`;
+      graph.push(`[t${src}_${k}]${hit}pan=stereo|c0=${(1.6 * (1 - p)).toFixed(2)}*c0|c1=${(1.6 * p).toFixed(2)}*c1${dist},adelay=${ms}|${ms}[o${src}_${k}]`);
       mix.push(`[o${src}_${k}]`);
     });
-    log(`ffmpeg    → trigger placed ×${times.length} (random interval ${min}-${max}s${t.pan ? ", random pan" : ""})`);
+    log(`ffmpeg    → trigger placed ×${times.length} (random interval ${min}-${max}s, each hit varied in pitch/level${t.pan ? "/pan" : ""})`);
   }
   if (r.whisper) {
     inputs.push("-i", r.whisper);

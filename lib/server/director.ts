@@ -5,7 +5,7 @@ import { claudeBlueprint, BlueprintSchema } from "./claude";
 import { metaChat, META_TEXT_MODEL } from "./meta";
 import { claudeTask, primaryOrder, llmText } from "./llm";
 import { pickAngle, angleChoices, titleClash, offConcept, fitTitle, TITLE_MIN, TITLE_MAX } from "@/lib/title-angles";
-import { directorSoundBrief, signatureFirst, capSoundLayers, MAX_SOUND_LAYERS } from "@/lib/sound-design";
+import { directorSoundBrief, signatureFirst, capSoundLayers, soundPlanBrief, soundLayerCount } from "@/lib/sound-design";
 
 export interface Blueprint {
   project_metadata: { niche_category: string; target_duration_minutes: number; use_native_video_audio: boolean; mood_keywords: string[] };
@@ -82,7 +82,7 @@ export function validate(b: Blueprint, scenes: number, duration: number): Bluepr
   return b;
 }
 
-type DirectOpts = { niche: string; prompt: string; scenes: number; duration: number; language: string; brand?: string; avoidTitles?: string[]; avoidSounds?: string[] };
+type DirectOpts = { niche: string; prompt: string; scenes: number; duration: number; language: string; brand?: string; avoidTitles?: string[]; avoidSounds?: string[]; soundLayers?: number };
 
 export async function direct(opts: DirectOpts, s: Settings, log: (m: string) => void, onCost?: (usd: number) => void): Promise<Blueprint> {
   // every video targets a different micro-niche (who listens / why) and title shape → different long-tail searches,
@@ -94,11 +94,12 @@ export async function direct(opts: DirectOpts, s: Settings, log: (m: string) => 
   const extra = `\n[MICRO_NICHE_ANGLE_OPTIONS]: pick the ONE that honestly fits this concept's sounds and mood (if none fits, use the closest honest audience):\n${choices.map((c) => `- ${c.audience}`).join("\n")}\n[TITLE_FORMULA]: ${formula}`;
   const sounds = (opts.avoidSounds || []).slice(0, 30);
   const soundExtra = sounds.length ? `\n[SOUND_LAYERS_IN_RECENT_VIDEOS]: this channel already used these layers; build a clearly different palette (different signature surface, different triggers), unless the concept itself names one:\n${sounds.map((t) => `- ${t}`).join("\n")}` : "";
-  const bp = await directRaw(opts, avoid, extra + soundExtra, s, log, onCost);
+  const layers = soundLayerCount(opts.soundLayers);
+  const bp = await directRaw(opts, avoid, extra + soundExtra + soundPlanBrief(layers), s, log, onCost);
   const sw = signatureFirst(bp.audio_architecture.continuous_bed, opts.prompt, opts.niche);
   if (sw) log(`director  sound: "${sw.to}" made the loudest bed (the concept's own sound) instead of the generic "${sw.from}"`);
-  const cut = capSoundLayers(bp.audio_architecture);
-  if (cut) log(`director  sound: ${cut} extra layer(s) dropped, max ${MAX_SOUND_LAYERS} sound generations per video`);
+  const cut = capSoundLayers(bp.audio_architecture, layers);
+  if (cut) log(`director  sound: ${cut} extra layer(s) dropped (${layers} sound generation(s) chosen for this video)`);
   log(`director  sound palette: ${bp.audio_architecture.continuous_bed.map((b) => `${b.layer_name} ${b.volume_db}dB`).join(" · ")} | triggers: ${bp.audio_architecture.random_triggers.map((t) => t.trigger_name).join(", ")}`);
   await distinctTitle(bp, opts, avoid, choices.map((c) => c.audience), s, log, onCost);
   return bp;

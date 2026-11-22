@@ -15,7 +15,7 @@ import { notify } from "./notify";
 import { billingEnabled, effectivePlan } from "./billing";
 import { LOCAL_DIR, storageKind, putFile, keyFor } from "./storage";
 import { uploadPath, kindOf } from "./uploads";
-import { enhanceSoundPrompt, profileFor, masterFor, capSoundLayers, MAX_SOUND_LAYERS } from "@/lib/sound-design";
+import { enhanceSoundPrompt, profileFor, masterFor, capSoundLayers, soundLayerCount } from "@/lib/sound-design";
 import { runAsJob, checkStop, StopError, stopRequestedHere } from "./job-context";
 import { autopilotTick } from "./autopilot";
 import { diskSpace, renderNeedBytes, gb } from "./disk";
@@ -157,7 +157,7 @@ async function execute(job: Job) {
     const channelTitles = (await db.jobs(job.workspaceId, 100)).filter((j) => j.channelId === ch.id && j.id !== id).map((j) => (j.blueprint as { youtube_seo_packaging?: { title?: string } } | undefined)?.youtube_seo_packaging?.title).filter((t): t is string => !!t);
     // the sound layers of the channel's last videos: a new video must not sound like them
     const channelSounds = (await db.jobs(job.workspaceId, 30)).filter((j) => j.channelId === ch.id && j.id !== id && j.blueprint).slice(0, 5).flatMap((j) => { const a = (j.blueprint as { audio_architecture?: { continuous_bed?: { layer_name?: string }[]; random_triggers?: { trigger_name?: string }[] } }).audio_architecture; return [...(a?.continuous_bed || []).map((b) => b.layer_name), ...(a?.random_triggers || []).map((t) => t.trigger_name)]; }).filter((t): t is string => !!t);
-    const bp = hasBp ? reuse("blueprint", job.blueprint as Awaited<ReturnType<typeof direct>>) : await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide, avoidTitles: channelTitles, avoidSounds: Array.from(new Set(channelSounds)) }, s, log, (usd) => { job.cost += usd; });
+    const bp = hasBp ? reuse("blueprint", job.blueprint as Awaited<ReturnType<typeof direct>>) : await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide, avoidTitles: channelTitles, avoidSounds: Array.from(new Set(channelSounds)), soundLayers: job.options.soundLayers }, s, log, (usd) => { job.cost += usd; });
     if (job.seoOverride) { bp.youtube_seo_packaging = { ...bp.youtube_seo_packaging, ...job.seoOverride }; log("director  ✓ your edited title / description / tags applied"); }
     job.blueprint = bp;
     log(`director  ✓ blueprint: ${bp.visual_scenes.length} scenes · "${bp.youtube_seo_packaging.title}"`);
@@ -242,8 +242,9 @@ async function execute(job: Job) {
     const aiBeds = man.aiBeds ?? !man.beds?.length, aiTriggers = man.aiTriggers ?? !man.triggers?.length;
     if (!aiBeds) aa.continuous_bed = [];
     if (!aiTriggers) aa.random_triggers = [];
-    const capped = capSoundLayers(aa); // older blueprints asked for up to 10 paid layers; your own uploads are free and not counted
-    if (capped) log(`sound     ${capped} extra layer(s) skipped: max ${MAX_SOUND_LAYERS} sound generations per video`);
+    const layers = soundLayerCount(job.options.soundLayers);
+    const capped = capSoundLayers(aa, layers); // older blueprints asked for up to 10 paid layers; your own uploads are free and not counted
+    if (capped) log(`sound     ${capped} extra layer(s) skipped: ${layers} sound generation(s) chosen for this video`);
     const total = Math.max(1, aa.continuous_bed.length + aa.random_triggers.length);
     // Sound design: every AI sound prompt gets the niche's mic/space/stereo/noise-floor descriptors (see lib/sound-design.ts)
     for (const b of aa.continuous_bed) b.elevenlabs_sfx_prompt = enhanceSoundPrompt(b.elevenlabs_sfx_prompt, job.niche, "bed");

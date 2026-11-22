@@ -297,20 +297,47 @@ SOUND IDENTITY:
 - At least half of the random_triggers are sounds that only this concept has. Stock layers (gutter drips, wood creaks, wind through pines, distant thunder, fireplace crackle) only when the concept itself names them.
 - Character must follow the concept: a drizzle is light, sparse and bright; a downpour is dense and loud; indoors is muffled and warm; open air is wide and airy.
 - elevenlabs_sfx_prompt: plain words a sound generator understands, 12-35 words, English: the sound source + the surface/material + where the listener is + intensity/rhythm + texture. NO microphone or engineering terms (binaural, ORTF, KU100, HRTF, RT60, proximity effect, metres): the generator ignores them. Beds steady and loopable; triggers single 3-8 s events with a natural decay.
-- Budget: at most 4 sound layers in total (every layer is a paid generation): 1-2 beds (the signature bed first) and 2-3 triggers, the most characteristic first. Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
+- Layer count: follow [SOUND_LAYER_BUDGET] in the request exactly (every layer is a paid generation). Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
 }
 
-/** Most sound generations one video may request (beds + triggers): each one is a paid kie.ai/ElevenLabs call. */
+/** Paid sound generations per video (beds + triggers), chosen per video in Studio: 1-4. */
 export const MAX_SOUND_LAYERS = 4;
+export const DEFAULT_SOUND_LAYERS = 2;
+export const soundLayerCount = (n: unknown) => { const v = Math.round(Number(n)); return v >= 1 && v <= MAX_SOUND_LAYERS ? v : DEFAULT_SOUND_LAYERS; };
 
 /**
- * Keep at most MAX_SOUND_LAYERS paid sound layers: up to 2 beds (the loudest, so the signature bed stays) and the
- * rest triggers (first ones, the model lists the most important first). Returns how many were dropped.
+ * How a budget of n generations is split. Accents matter more than extra beds: one bed is a ~22 s clip looped for
+ * hours, so variety comes from triggers placed at random times (each hit varied in pitch, level, pan and distance).
  */
-export function capSoundLayers<B extends { volume_db: number }, T>(aa: { continuous_bed: B[]; random_triggers: T[] }, max = MAX_SOUND_LAYERS) {
+export function soundPlan(n: number) {
+  const c = soundLayerCount(n);
+  return c === 4 ? { beds: 2, triggers: 2 } : { beds: 1, triggers: c - 1 };
+}
+
+/** Extra Director instructions for this video's layer budget (appended to the user message). */
+export function soundPlanBrief(n: number) {
+  const { beds, triggers } = soundPlan(n);
+  const bed = beds === 1
+    ? `continuous_bed: exactly 1 layer that is COMPLETE on its own: the signature sound of this concept blended with its space and air (e.g. "heavy rain drumming on a slate roof with soft rain on the garden beyond, low wind, cozy and enveloping"). Even, dense texture with no single loud standout event: it loops every 22 seconds, so a standout would repeat audibly.`
+    : `continuous_bed: exactly 2 layers: [0] the signature sound of this concept (loudest), [1] the wider space/air around it, quieter. Both even and dense, no standout events (they loop every 22 seconds).`;
+  const trig = triggers === 0
+    ? "random_triggers: none (empty array)."
+    : `random_triggers: exactly ${triggers}: the ${triggers === 1 ? "single most characteristic accent" : "most characteristic accents"} of this concept (e.g. a drop falling into the pond, bamboo stalks knocking together), each one clean, isolated, 3-8 s with a natural decay. Every hit is replayed at random times with its own pitch, level, pan and distance, so one good clean accent is enough.`;
+  return `
+[SOUND_LAYER_BUDGET]: exactly ${beds + triggers} paid sound generation(s) for this video, no more:
+- ${bed}
+- ${trig}`;
+}
+
+/**
+ * Enforce the plan: the loudest beds are kept (so the signature bed stays), then the first triggers (the model lists
+ * the most important first). If the model wrote fewer beds than planned, triggers fill the budget. Returns how many were dropped.
+ */
+export function capSoundLayers<B extends { volume_db: number }, T>(aa: { continuous_bed: B[]; random_triggers: T[] }, n = MAX_SOUND_LAYERS) {
+  const plan = soundPlan(n), total = plan.beds + plan.triggers;
   const before = aa.continuous_bed.length + aa.random_triggers.length;
-  const beds = [...aa.continuous_bed].sort((a, b) => b.volume_db - a.volume_db).slice(0, Math.min(2, max));
-  aa.continuous_bed = aa.continuous_bed.filter((b) => beds.includes(b)); // keep the model's order
-  aa.random_triggers = aa.random_triggers.slice(0, Math.max(0, max - aa.continuous_bed.length));
+  const keep = [...aa.continuous_bed].sort((a, b) => b.volume_db - a.volume_db).slice(0, plan.beds);
+  aa.continuous_bed = aa.continuous_bed.filter((b) => keep.includes(b)); // keep the model's order
+  aa.random_triggers = aa.random_triggers.slice(0, Math.max(0, total - aa.continuous_bed.length));
   return before - aa.continuous_bed.length - aa.random_triggers.length;
 }

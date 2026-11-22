@@ -57,23 +57,32 @@ describe("auto mastering", () => {
   });
 });
 
-describe("capSoundLayers", () => {
-  it("keeps at most 4 paid layers: 2 loudest beds + triggers", async () => {
+describe("sound layer budget 1-4", () => {
+  it("splits the budget: accents before extra beds", async () => {
+    const { soundPlan, soundLayerCount } = await import("@/lib/sound-design");
+    expect([1, 2, 3, 4].map(soundPlan)).toEqual([{ beds: 1, triggers: 0 }, { beds: 1, triggers: 1 }, { beds: 1, triggers: 2 }, { beds: 2, triggers: 2 }]);
+    expect([undefined, 0, 9, "3"].map(soundLayerCount)).toEqual([2, 2, 2, 3]);
+  });
+  it("caps a 10-layer plan to the chosen count, keeping the loudest bed", async () => {
     const { capSoundLayers } = await import("@/lib/sound-design");
-    const aa = {
+    const mk = () => ({
       continuous_bed: [{ n: "a", volume_db: -14 }, { n: "sig", volume_db: -6 }, { n: "c", volume_db: -10 }, { n: "d", volume_db: -20 }],
       random_triggers: ["t1", "t2", "t3", "t4", "t5", "t6"],
-    };
-    expect(capSoundLayers(aa)).toBe(6);
-    expect(aa.continuous_bed.map((b) => b.n)).toEqual(["sig", "c"]);
-    expect(aa.random_triggers).toEqual(["t1", "t2"]);
+    });
+    const two = mk(); expect(capSoundLayers(two, 2)).toBe(8);
+    expect(two.continuous_bed.map((b) => b.n)).toEqual(["sig"]); expect(two.random_triggers).toEqual(["t1"]);
+    const one = mk(); capSoundLayers(one, 1); expect(one.continuous_bed.map((b) => b.n)).toEqual(["sig"]); expect(one.random_triggers).toEqual([]);
+    const four = mk(); capSoundLayers(four, 4); expect(four.continuous_bed.map((b) => b.n)).toEqual(["sig", "c"]); expect(four.random_triggers).toEqual(["t1", "t2"]);
   });
-  it("one bed leaves room for 3 triggers; small plans untouched", async () => {
+  it("fewer beds than planned: triggers fill the budget", async () => {
     const { capSoundLayers } = await import("@/lib/sound-design");
-    const one = { continuous_bed: [{ volume_db: -6 }], random_triggers: [1, 2, 3, 4] };
-    expect(capSoundLayers(one)).toBe(1);
-    expect(one.random_triggers).toEqual([1, 2, 3]);
-    const small = { continuous_bed: [{ volume_db: -6 }], random_triggers: [1] };
-    expect(capSoundLayers(small)).toBe(0);
+    const aa = { continuous_bed: [] as { volume_db: number }[], random_triggers: [1, 2, 3] };
+    capSoundLayers(aa, 2); expect(aa.random_triggers).toEqual([1, 2]);
+  });
+  it("brief states the exact budget", async () => {
+    const { soundPlanBrief } = await import("@/lib/sound-design");
+    expect(soundPlanBrief(1)).toMatch(/exactly 1 paid sound generation/);
+    expect(soundPlanBrief(1)).toMatch(/none \(empty array\)/);
+    expect(soundPlanBrief(4)).toMatch(/exactly 2 layers/);
   });
 });
