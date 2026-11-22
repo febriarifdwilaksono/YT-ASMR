@@ -9,3 +9,4 @@ deploy/backups/
 SECRETS_KEY-BACKUP.txt
 .next-new/
 .next-old/
+.next-*/

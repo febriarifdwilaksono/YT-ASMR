@@ -229,34 +229,55 @@ const sourceFor = (text: string) => SOURCE_PROFILES.find((s) => s.match.test(tex
 /** Prompt-length budget: kie/Suno Sounds accepts up to 500 characters. */
 export const SOUND_PROMPT_MAX = 480;
 
-/**
- * Append the technical descriptors a prompt is missing (mic, space, stereo, transient, noise floor),
- * chosen for the niche and the layer's own source, within the provider's length limit.
- */
-export function enhanceSoundPrompt(prompt: string, niche: string, kind: "bed" | "trigger", max = SOUND_PROMPT_MAX): string {
-  const p = profileFor(niche);
-  const src = sourceFor(prompt) || sourceFor(niche);
-  const base = prompt.trim().replace(/[.,;\s]+$/, "");
-  // must-have realism terms get their room first; niche/source descriptors fill what is left
-  const essentials = ["ultra-low noise floor, no hiss, no clipping", "no music, no voices"];
-  const extras = [
-    ...(src ? (kind === "bed" ? src.bed : src.trigger) : []),
-    ...(kind === "bed" ? p.bed : p.trigger),
-    p.mic.split(",")[0], p.space.split(",")[0],
-    "hyper-realistic, sounds like you are physically there",
-  ];
+// Recording/engineering jargon: sound generators (Suno Sounds) ignore it, and it pushes the words that make this
+// place sound unique (slate roof, bamboo thatch, pond) out of the prompt's attention.
+const JARGON = [
+  /\b(?:binaural|stereo)?\s*dummy[- ]head(?:\s*\(?KU ?100\)?)?(?: recording)?/gi, /\bKU ?100\b/gi, /\bORTF(?: pair| stereo)?\b/gi, /\bspaced[- ]pair(?: \(?AB\)?)?\b/gi,
+  /\bHRTF(?: cues)?\b/gi, /\bRT60\b/gi, /\bproximity effect\b/gi, /\bclose[- ]mik(?:ed|ing)(?: pair)?\b/gi, /\bhydrophones?\b/gi, /\bcontact mics?\b/gi,
+  /\blow[- ]self[- ]noise(?: mics?)?\b/gi, /\bwind protection\b/gi, /\bbinaural recording\b/gi, /\bearly reflections\b/gi, /\bnatural air absorption\b/gi,
+  /\b(?:mid[- ])?distance(?: bed)?\b(?=\s*[,.]|\s+\d)/gi, /\b\d+(?:[.,]\d+)?\s*(?:-|to)?\s*(?:\d+(?:[.,]\d+)?\s*)?(?:m|km|metres?|meters?)\b(?:\s+(?:away|from(?: the)? listener|in front of(?: the)? listener|overhead))?/gi,
+  /\b(?:with )?(?:an )?ultra-low noise floor\b/gi, /\bphase-coherent\b/gi, /\bsub layer below \d+ ?Hz\b/gi, /\bbelow \d+ ?Hz\b/gi,
+];
+
+/** Plain-language prompt for the sound generator: jargon removed, the concept's own words first, and the layer type said once. */
+export function enhanceSoundPrompt(prompt: string, _niche: string, kind: "bed" | "trigger", max = SOUND_PROMPT_MAX): string {
+  let base = prompt;
+  for (const r of JARGON) base = base.replace(r, "");
+  base = base.replace(/\(\s*\)/g, "").replace(/\s+,/g, ",").replace(/(,\s*){2,}/g, ", ").replace(/\s{2,}/g, " ").replace(/^[\s,.;]+|[\s,.;]+$/g, "");
   const lower = base.toLowerCase();
-  const has = (e: string) => { const key = e.toLowerCase().split(/[ ,]/).filter((w) => w.length > 4).slice(0, 2).join(" "); return !!key && lower.includes(key); };
-  const need = essentials.filter((e) => !has(e));
-  const reserve = need.reduce((n, e) => n + e.length + 2, 0);
-  let out = base.slice(0, Math.max(0, max - reserve));
-  for (const e of extras) {
-    if (has(e)) continue; // already described
-    if (out.length + e.length + 2 > max - reserve) continue; // keep within the provider limit, try shorter ones
-    out += ", " + e;
-  }
-  for (const e of need) out += ", " + e;
-  return out.slice(0, max);
+  const tail = (kind === "bed"
+    ? ["steady and seamless", "realistic high fidelity", "no music", "no voices"]
+    : ["one single sound with a natural decay", "realistic high fidelity", "no music", "no voices"])
+    .filter((t) => !lower.includes(t.split(" ").slice(-1)[0] === "decay" ? "decay" : t));
+  const end = tail.length ? ", " + tail.join(", ") : "";
+  return (base.slice(0, Math.max(0, max - end.length)).replace(/[\s,.;]+$/, "") + end).slice(0, max);
+}
+
+// words that say nothing about THIS place: every rain/ambience concept has them
+const COMMON = new Set("the and with from into onto over under that this their there where while very soft gentle steady heavy light calm cozy cosy warm deep sleep sleeping relax relaxing sound sounds soundscape ambience ambient asmr binaural night evening morning dusk dawn rain rainy raining rainfall storm thunder thunderstorm wind breeze distant close quiet peaceful long hours hour scenes scene listener drops droplets water falling fall falls".split(" "));
+
+/** The concept's own words (places, materials, objects): the signature a soundscape must be built from. */
+export function signatureWords(concept: string, niche: string) {
+  const nicheWords = new Set(niche.toLowerCase().split(/\W+/));
+  const body = concept.replace(/\d+\s+scenes?:.*$/is, ""); // camera locations list is visual, not sound
+  return Array.from(new Set(body.toLowerCase().replace(/[^a-z\s-]/g, " ").split(/[\s-]+/)
+    .filter((w) => w.length > 3 && !COMMON.has(w) && !nicheWords.has(w)).map((w) => w.replace(/s$/, ""))));
+}
+
+/**
+ * The loudest bed must be the concept's own sound (rain on a slate roof), not a generic rain wash every video has.
+ * If the model put a generic layer on top, the volumes of the two beds are swapped.
+ */
+export function signatureFirst<B extends { elevenlabs_sfx_prompt: string; volume_db: number; layer_name?: string }>(beds: B[], concept: string, niche: string) {
+  if (beds.length < 2) return null;
+  const sig = signatureWords(concept, niche);
+  const score = (b: B) => sig.filter((w) => `${b.layer_name || ""} ${b.elevenlabs_sfx_prompt}`.toLowerCase().includes(w)).length;
+  const top = beds.reduce((a, b) => (b.volume_db > a.volume_db ? b : a));
+  if (score(top) > 0) return null;
+  const best = beds.filter((b) => b !== top).sort((a, b) => score(b) - score(a))[0];
+  if (!best || score(best) === 0) return null;
+  [top.volume_db, best.volume_db] = [best.volume_db, top.volume_db];
+  return { from: top.layer_name || "bed", to: best.layer_name || "bed" };
 }
 
 /** Section appended to the AI Director's system prompt for this niche. */
@@ -264,16 +285,17 @@ export function directorSoundBrief(niche: string): string {
   const p = profileFor(niche);
   const src = sourceFor(niche);
   return `
-# SOUND DESIGN BRIEF (most important part: the listener must feel physically present in this place)
+# SOUND DESIGN BRIEF (most important part: every video must SOUND different and match its own concept)
 Niche profile: ${p.label}${src ? ` · source: ${src.label}` : ""}
-- Recording technique: ${p.mic}
 - Perspective / distance: ${p.perspective}
 - Acoustic space: ${p.space}
-- Frequency focus: ${p.spectrum}
 - Dynamics: ${p.dynamics}
-- Stereo image: ${p.stereo}
 - Avoid: ${p.avoid}
-Every elevenlabs_sfx_prompt (max ${SOUND_PROMPT_MAX} characters, English) MUST name: the exact sound source and the surface/material it hits, the distance to the listener, the space and its reflections, the stereo/binaural placement, the texture/transient character, and "ultra-low noise floor, no music, no voices". Beds must be steady and loopable; triggers are single 3-8 s events with a natural decay.
-Build depth with layers: one wide distant bed + one closer detail bed (+ optional low sub layer), and 3-6 triggers at different distances. Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.
-Use these engineering terms where they fit: ${GLOSSARY.slice(0, 10).map((g) => g.term).join("; ")}.`;
+SOUND IDENTITY:
+- Build the soundscape from THIS concept, not from a generic ${src?.label || p.label} template. Use what makes this exact place sound unique: the surface materials (slate, corrugated tin, bamboo thatch, canvas, glass, stone, leaves of a specific plant), water (pond, stream, puddles, sea), objects in the scene, the intensity (drizzle / steady / downpour), the rhythm, the season, and where the listener is (indoors and muffled, under a roof, in the open).
+- continuous_bed[0] has the highest volume_db and is the SIGNATURE sound only this concept has (e.g. "rain drumming on a corrugated tin roof", "rain pattering on a thatched palm-leaf roof"), never a generic rain or wind wash.
+- At least half of the random_triggers are sounds that only this concept has. Stock layers (gutter drips, wood creaks, wind through pines, distant thunder, fireplace crackle) only when the concept itself names them.
+- Character must follow the concept: a drizzle is light, sparse and bright; a downpour is dense and loud; indoors is muffled and warm; open air is wide and airy.
+- elevenlabs_sfx_prompt: plain words a sound generator understands, 12-35 words, English: the sound source + the surface/material + where the listener is + intensity/rhythm + texture. NO microphone or engineering terms (binaural, ORTF, KU100, HRTF, RT60, proximity effect, metres): the generator ignores them. Beds steady and loopable; triggers single 3-8 s events with a natural decay.
+- Depth: 2-4 beds at different distances, 3-6 triggers. Bed volume_db between ${p.mix.bedDb[0]} and ${p.mix.bedDb[1]}, trigger volume_db between ${p.mix.triggerDb[0]} and ${p.mix.triggerDb[1]}.`;
 }

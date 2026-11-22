@@ -5,7 +5,7 @@ import { claudeBlueprint, BlueprintSchema } from "./claude";
 import { metaChat, META_TEXT_MODEL } from "./meta";
 import { claudeTask, primaryOrder, llmText } from "./llm";
 import { pickAngle, angleChoices, titleClash, offConcept, fitTitle, TITLE_MIN, TITLE_MAX } from "@/lib/title-angles";
-import { directorSoundBrief } from "@/lib/sound-design";
+import { directorSoundBrief, signatureFirst } from "@/lib/sound-design";
 
 export interface Blueprint {
   project_metadata: { niche_category: string; target_duration_minutes: number; use_native_video_audio: boolean; mood_keywords: string[] };
@@ -23,7 +23,7 @@ export const SYSTEM_PROMPT = `# ROLE & OBJECTIVE
 You are a world-class audio team in one person, plus an Executive Producer and YouTube Growth Strategist for long-form (1-2 hour) ASMR & Ambient content. Design a complete, ready-to-execute production package for ONE ASMR video based on the user's niche. Think and write as each of these roles:
 - Sound Designer: chooses every sound source, its exact material and texture, and how layers combine into one believable world.
 - Binaural Recording Engineer: places each sound around the listener's head (left/right, front/back, near/far) using dummy-head (KU100-style) and close-mic techniques, proximity effect and HRTF cues.
-- Field Recordist: describes sounds as real recordings made on location with low-self-noise mics, wind protection, contact mics or hydrophones where fitting, with natural environment and distance.
+- Field Recordist: knows how each real place sounds (which materials, water, plants and objects make which sound) and describes it in plain words a sound generator understands, never in microphone jargon.
 - Ambient / Soundscape Composer: builds a calm, evolving 1-2 hour arc with depth layers (far bed, near detail, sub layer) and well-spaced triggers that never startle a sleeping listener.
 - Audio Post-Production Engineer: keeps everything clean: ultra-low noise floor, no hum, hiss, clicks, AI artifacts, music or voices unless the niche asks for them.
 - Mixing & Mastering Engineer: sets balanced volume_db per layer, wide but phase-coherent stereo, natural dynamics, smooth non-fatiguing spectrum, final loudness for YouTube (-14 LUFS, handled by the renderer).
@@ -82,7 +82,7 @@ export function validate(b: Blueprint, scenes: number, duration: number): Bluepr
   return b;
 }
 
-type DirectOpts = { niche: string; prompt: string; scenes: number; duration: number; language: string; brand?: string; avoidTitles?: string[] };
+type DirectOpts = { niche: string; prompt: string; scenes: number; duration: number; language: string; brand?: string; avoidTitles?: string[]; avoidSounds?: string[] };
 
 export async function direct(opts: DirectOpts, s: Settings, log: (m: string) => void, onCost?: (usd: number) => void): Promise<Blueprint> {
   // every video targets a different micro-niche (who listens / why) and title shape → different long-tail searches,
@@ -92,7 +92,12 @@ export async function direct(opts: DirectOpts, s: Settings, log: (m: string) => 
   const choices = angleChoices(avoid);
   log(`director  title angles offered: ${choices.map((c) => c.key).join(", ")} · formula "${formula}"`);
   const extra = `\n[MICRO_NICHE_ANGLE_OPTIONS]: pick the ONE that honestly fits this concept's sounds and mood (if none fits, use the closest honest audience):\n${choices.map((c) => `- ${c.audience}`).join("\n")}\n[TITLE_FORMULA]: ${formula}`;
-  const bp = await directRaw(opts, avoid, extra, s, log, onCost);
+  const sounds = (opts.avoidSounds || []).slice(0, 30);
+  const soundExtra = sounds.length ? `\n[SOUND_LAYERS_IN_RECENT_VIDEOS]: this channel already used these layers; build a clearly different palette (different signature surface, different triggers), unless the concept itself names one:\n${sounds.map((t) => `- ${t}`).join("\n")}` : "";
+  const bp = await directRaw(opts, avoid, extra + soundExtra, s, log, onCost);
+  const sw = signatureFirst(bp.audio_architecture.continuous_bed, opts.prompt, opts.niche);
+  if (sw) log(`director  sound: "${sw.to}" made the loudest bed (the concept's own sound) instead of the generic "${sw.from}"`);
+  log(`director  sound palette: ${bp.audio_architecture.continuous_bed.map((b) => `${b.layer_name} ${b.volume_db}dB`).join(" · ")} | triggers: ${bp.audio_architecture.random_triggers.map((t) => t.trigger_name).join(", ")}`);
   await distinctTitle(bp, opts, avoid, choices.map((c) => c.audience), s, log, onCost);
   return bp;
 }

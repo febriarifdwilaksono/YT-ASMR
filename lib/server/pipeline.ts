@@ -155,7 +155,9 @@ async function execute(job: Job) {
     checkStop();
     const hasBp = !!(job.blueprint as { visual_scenes?: unknown[] } | undefined)?.visual_scenes?.length;
     const channelTitles = (await db.jobs(job.workspaceId, 100)).filter((j) => j.channelId === ch.id && j.id !== id).map((j) => (j.blueprint as { youtube_seo_packaging?: { title?: string } } | undefined)?.youtube_seo_packaging?.title).filter((t): t is string => !!t);
-    const bp = hasBp ? reuse("blueprint", job.blueprint as Awaited<ReturnType<typeof direct>>) : await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide, avoidTitles: channelTitles }, s, log, (usd) => { job.cost += usd; });
+    // the sound layers of the channel's last videos: a new video must not sound like them
+    const channelSounds = (await db.jobs(job.workspaceId, 30)).filter((j) => j.channelId === ch.id && j.id !== id && j.blueprint).slice(0, 5).flatMap((j) => { const a = (j.blueprint as { audio_architecture?: { continuous_bed?: { layer_name?: string }[]; random_triggers?: { trigger_name?: string }[] } }).audio_architecture; return [...(a?.continuous_bed || []).map((b) => b.layer_name), ...(a?.random_triggers || []).map((t) => t.trigger_name)]; }).filter((t): t is string => !!t);
+    const bp = hasBp ? reuse("blueprint", job.blueprint as Awaited<ReturnType<typeof direct>>) : await direct({ niche: job.niche, prompt: job.prompt, scenes: job.options.scenes, duration: job.options.durationMin, language: ch.language, brand: (ch as { brandGuide?: string }).brandGuide, avoidTitles: channelTitles, avoidSounds: Array.from(new Set(channelSounds)) }, s, log, (usd) => { job.cost += usd; });
     if (job.seoOverride) { bp.youtube_seo_packaging = { ...bp.youtube_seo_packaging, ...job.seoOverride }; log("director  ✓ your edited title / description / tags applied"); }
     job.blueprint = bp;
     log(`director  ✓ blueprint: ${bp.visual_scenes.length} scenes · "${bp.youtube_seo_packaging.title}"`);
