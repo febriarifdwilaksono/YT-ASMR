@@ -2,7 +2,7 @@ import fs from "fs";
 import path from "path";
 import { ffmpeg, run, encodeArgs, probeDuration, filterScriptArgs, type EncoderPref } from "./media";
 import { masterFilter, stereoStage, bedDrift, DEFAULT_MASTER, type Master } from "@/lib/sound-design";
-import { shuffledBed } from "./audio-loop";
+import { shuffledBed, loudnessEnvelope, audibleRange } from "./audio-loop";
 
 export interface RenderInput {
   dir: string; outDir: string; jobId: string;
@@ -84,7 +84,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     const unit = path.join(r.dir, `bedbank_${k}.wav`);
     if (!(fs.existsSync(unit) && fs.statSync(unit).size > 0)) {
       const u = await shuffledBed(b.file, unit, total, seed + k * 101);
-      log(`audio     → bed ${k + 1}: steady ${u.trimmed.start.toFixed(1)}-${u.trimmed.end.toFixed(1)}s → ${u.pieces} random pieces, ${Math.round(u.seconds)}s non-repeating loop`);
+      log(`audio     → bed ${k + 1}: ${u.event ? "sound events, whole" : "steady"} ${u.trimmed.start.toFixed(1)}-${u.trimmed.end.toFixed(1)}s → ${u.pieces} random pieces, ${Math.round(u.seconds)}s non-repeating loop`);
     }
     inputs.push("-stream_loop", "-1", "-i", unit);
     graph.push(`[${idx}:a]atrim=0:${total},aformat=channel_layouts=stereo,volume=${b.db}dB${bedDrift(M.drift, seed + k * 31)}[b${idx}]`); mix.push(`[b${idx}]`); idx++;
@@ -98,9 +98,11 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     const min = Math.max(1, Number(t.min) || 60), max = Math.max(min + 1, Number(t.max) || min * 2);
     for (let at = min * rand(); at < total - 10 && times.length < 400; at += min + rand() * (max - min)) times.push(at);
     if (!times.length) continue;
+    // silence before/after the sound (common in downloaded or uploaded clips) is cut, so each hit starts on time
+    const aud = audibleRange(await loudnessEnvelope(t.file, path.join(r.dir, `trig_env_${idx}`)), 0.1);
     inputs.push("-i", t.file);
     const src = idx++;
-    graph.push(`[${src}:a]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${t.db}dB,asplit=${times.length}${times.map((_, k) => `[t${src}_${k}]`).join("")}`);
+    graph.push(`[${src}:a]atrim=${aud.start.toFixed(2)}:${aud.end.toFixed(2)},asetpts=PTS-STARTPTS,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume=${t.db}dB,asplit=${times.length}${times.map((_, k) => `[t${src}_${k}]`).join("")}`);
     times.forEach((at, k) => {
       // distance cue: some hits sit far away (air absorption = fewer highs, quieter, nearer the middle), the rest close and crisp
       const far = rand() < M.farShare;

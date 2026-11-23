@@ -136,8 +136,8 @@ export default function ManualAssets({ value, set, scenes, videoOnly = false, to
             </div>
           </div>
           <div className="grid gap-3 md:grid-cols-2">
-            <LayerList title="Ambience beds" hint="continuous, looped" desc="The background sound that plays the whole time, e.g. steady rain, fire crackle, wind, white noise. Each file loops for the full video. Several beds are mixed together." items={value.beds} set={(f) => set((v) => ({ ...v, beds: f(v.beds) }))} def={-12} ai={value.aiBeds} setAi={(aiBeds) => set((v) => ({ ...v, aiBeds }))} />
-            <LayerList title="Triggers" hint="one-shots, random time + pan" desc="Short sounds placed now and then for variety, e.g. a thunder clap, a door creak, a page turn. Each plays every 45–180 seconds at a random moment and left/right position." items={value.triggers} set={(f) => set((v) => ({ ...v, triggers: f(v.triggers) }))} def={-18} ai={value.aiTriggers} setAi={(aiTriggers) => set((v) => ({ ...v, aiTriggers }))} />
+            <LayerList title="Ambience beds" hint="continuous, looped" desc="The background sound that plays the whole time, e.g. steady rain, fire crackle, wind, white noise. Each file is rebuilt from random pieces into a 10-minute loop that never repeats audibly (a 10-60 s clip is enough; silence at the start/end is cut). Clips with distinct events (a thunder roll, waves) keep each event whole. Several beds are mixed together." items={value.beds} set={(f) => set((v) => ({ ...v, beds: f(v.beds) }))} def={-12} ai={value.aiBeds} setAi={(aiBeds) => set((v) => ({ ...v, aiBeds }))} />
+            <LayerList title="Triggers" hint="one-shots, random time + pan" desc="Short sounds placed now and then for variety, e.g. a thunder clap, a door creak, a page turn. Each plays every 45–180 seconds at a random moment and left/right position, a little different in pitch and level every time. Silence before/after the sound is cut automatically." items={value.triggers} set={(f) => set((v) => ({ ...v, triggers: f(v.triggers) }))} def={-18} ai={value.aiTriggers} setAi={(aiTriggers) => set((v) => ({ ...v, aiTriggers }))} />
           </div>
         </div>
       )}

@@ -100,7 +100,7 @@ describe("video duration 1-9 hours", () => {
 });
 
 import { stereoStage, bedDrift } from "@/lib/sound-design";
-import { bedPieces } from "@/lib/server/audio-loop";
+import { bedPieces, isEventClip, audibleRange } from "@/lib/server/audio-loop";
 import { hitPlacement, loudnessGain } from "@/lib/server/render";
 describe("field-recording realism", () => {
   it("rebuilds a bed from random pieces that cover the whole loop without repeating in a row", () => {
@@ -153,5 +153,24 @@ describe("field-recording realism", () => {
     expect(bedDrift(2, 5)).toMatch(/^,volume=eval=frame:volume='pow\(10,2\*/);
     expect(bedDrift(2, 5)).not.toBe(bedDrift(2, 6));
     expect(masterFor("Brown Noise for Sleep").drift).toBe(0);
+  });
+});
+
+describe("uploaded loop material", () => {
+  it("tells sound events (thunder roll) from steady washes (rain)", () => {
+    const rain = Array.from({ length: 200 }, (_, i) => -24 + 2 * Math.sin(i));
+    const thunder = Array.from({ length: 85 }, (_, i) => (i < 10 ? -38 : i < 30 ? -14 - i * 0.3 : -38 + (85 - i) * 0.2));
+    expect(isEventClip(rain)).toBe(false);
+    expect(isEventClip(thunder)).toBe(true);
+  });
+  it("keeps event pieces whole (rise and tail intact)", () => {
+    const { fade, pieces } = bedPieces(8.3, 120, 3, true);
+    expect(fade).toBe(2.075);
+    expect(pieces.every((p) => p.dur >= 8.3 * 0.85 - 1e-9)).toBe(true);
+  });
+  it("cuts silence around a clip (8.5 s sound + 8.5 s digital silence)", () => {
+    const lv = [...Array(85).fill(-30), ...Array(85).fill(-Infinity)];
+    expect(audibleRange(lv, 0.1)).toEqual({ start: 0, end: 8.8 });
+    expect(audibleRange([-90, -90, -20, -20, -90], 0.1, 0)).toEqual({ start: 0.2, end: 0.4 });
   });
 });

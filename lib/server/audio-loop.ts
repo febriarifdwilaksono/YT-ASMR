@@ -1,15 +1,19 @@
 import fs from "fs";
 import { ffmpeg, filterScriptArgs } from "./media";
 
-/** Loudness envelope (dB per 100 ms window) → seconds [start, end) of the clip's steady middle part. */
-async function steadyPart(input: string, out: string) {
-  const env = out + ".rms.txt";
+/** Loudness envelope of a clip: dB per 100 ms window. */
+export async function loudnessEnvelope(input: string, tmp: string) {
+  const env = tmp + ".rms.txt";
   await ffmpeg(["-i", input, "-af", `aresample=48000,asetnsamples=n=4800,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file='${env.replace(/\\/g, "/").replace(/:/g, "\\:")}'`, "-f", "null", "-"]);
   const levels = fs.readFileSync(env, "utf8").split("\n").filter((l) => l.includes("RMS_level")).map((l) => Number(l.split("=")[1]));
   fs.rmSync(env, { force: true });
-  return steadyRange(levels, 0.1);
+  return levels;
 }
 
+/** Seconds of the clip's steady middle part (see steadyRange). */
+async function steadyPart(input: string, out: string) {
+  return steadyRange(await loudnessEnvelope(input, out), 0.1);
+}
 /**
  * Turn a generated ambience clip into a loop unit that repeats without gaps or "breathing".
  *
@@ -41,12 +45,14 @@ function seeded(seed: number) {
  * hours repeats the same drops/crackles every few seconds and the ear learns the pattern. So the bed is rebuilt from
  * random pieces of the clip's steady part (random start, 45-100% of the part long, some with left/right swapped),
  * joined with equal-power crossfades, in an order that never shows the same piece twice in a row.
+ * `event` clips (a thunder roll, a gust, a wave: a sound that rises and fades) are not cut into short pieces, so
+ * every piece keeps its natural rise and fall: 85-100% of the clip, longer crossfades.
  * Covers `seconds` (+ `fade` before and after so the result can be crossfaded into its own start).
  */
-export function bedPieces(len: number, seconds: number, seed: number) {
+export function bedPieces(len: number, seconds: number, seed: number, event = false) {
   const rnd = seeded(seed);
-  const fade = Math.min(1.5, len / 4);
-  const minLen = Math.min(len, Math.max(3 * fade, len * 0.45));
+  const fade = Math.min(event ? 2.5 : 1.5, len / 4);
+  const minLen = Math.min(len, Math.max(3 * fade, len * (event ? 0.85 : 0.45)));
   const pieces: { at: number; from: number; dur: number; swap: boolean }[] = [];
   let at = 0, lastFrom = -1;
   while (at < seconds + 2 * fade && pieces.length < 2000) {
@@ -60,14 +66,35 @@ export function bedPieces(len: number, seconds: number, seed: number) {
 }
 
 /**
- * Non-repeating bed: the clip's steady part re-sequenced from random pieces (see bedPieces) into a seamless loop of
- * up to 10 minutes. A 2-9 hour video then repeats only every 10 minutes, and never with an audible pattern.
+ * A clip that is one or more sound events rather than a steady wash: its loud and quiet moments differ by more than
+ * 12 dB (10th vs 90th percentile of the audible 100 ms windows). Steady rain or fire ≈ 3-6 dB; a thunder roll ≈ 18 dB.
+ */
+export function isEventClip(levels: number[]) {
+  const a = levels.filter((v) => isFinite(v) && v > -60).sort((x, y) => x - y);
+  if (a.length < 20) return false;
+  return a[Math.floor(a.length * 0.9)] - a[Math.floor(a.length * 0.1)] > 12;
+}
+
+/** Seconds [start, end) where a clip is audible (> -60 dBFS), with `tail` s kept after the last audible window. */
+export function audibleRange(levels: number[], win: number, tail = 0.3) {
+  const idx = levels.map((v, i) => [v, i] as const).filter(([v]) => isFinite(v) && v > -60).map(([, i]) => i);
+  if (!idx.length) return { start: 0, end: levels.length * win };
+  return { start: idx[0] * win, end: Math.min(levels.length * win, (idx[idx.length - 1] + 1) * win + tail) };
+}
+
+/**
+ * Non-repeating bed: the clip re-sequenced from random pieces (see bedPieces) into a seamless loop of up to
+ * 10 minutes. A 2-9 hour video then repeats only every 10 minutes, and never with an audible pattern.
+ * Steady clips use their steady middle part; event clips keep the whole audible sound (rise and natural tail),
+ * only the silence before and after is cut.
  */
 export async function shuffledBed(input: string, out: string, total: number, seed: number) {
-  const { start, end } = await steadyPart(input, out);
+  const levels = await loudnessEnvelope(input, out);
+  const event = isEventClip(levels);
+  const { start, end } = event ? audibleRange(levels, 0.1, 0) : steadyRange(levels, 0.1);
   const len = end - start;
   const bank = Math.max(10, Math.min(total, 600));
-  const { fade, pieces } = bedPieces(len, bank, seed);
+  const { fade, pieces } = bedPieces(len, bank, seed, event);
   const f = fade.toFixed(3);
   const g: string[] = [`[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,atrim=${start.toFixed(3)}:${end.toFixed(3)},asetpts=PTS-STARTPTS,asplit=${pieces.length}${pieces.map((_, k) => `[s${k}]`).join("")}`];
   pieces.forEach((p, k) => {
@@ -82,7 +109,7 @@ export async function shuffledBed(input: string, out: string, total: number, see
   try { await ffmpeg(["-i", input, ...(await filterScriptArgs(script)), "-map", "[o]", "-c:a", "pcm_s16le", out + ".part.wav"]); }
   finally { fs.rmSync(script, { force: true }); }
   fs.renameSync(out + ".part.wav", out);
-  return { out, seconds: bank, pieces: pieces.length, trimmed: { start, end } };
+  return { out, seconds: bank, pieces: pieces.length, event, trimmed: { start, end } };
 }
 
 /**
