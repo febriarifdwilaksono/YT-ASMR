@@ -365,23 +365,33 @@ function StorageStatus() {
   );
 }
 
-/** Disk usage of renders / work files / uploads, and a one-click cleanup of local copies already on YouTube. */
+/** Disk usage of renders / work files / uploads, with one-click cleanups for each. */
 function DiskUsage() {
-  type D = { free: number; total: number; renders: number; work: number; uploads: number; cleanable: { days: number; videos: number; bytes: number } };
+  type Pile = { items: number; bytes: number };
+  type D = { free: number; total: number; renders: number; work: number; uploads: number; cleanable: { days: number; videos: number; bytes: number }; cleanWork: Pile; cleanUploads: Pile };
+  type T = "videos" | "work" | "uploads";
   const [d, setD] = useState<D | null>(null);
   const [days, setDays] = useState(7);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<T | "">("");
   const [msg, setMsg] = useState("");
   const load = (n = days) => api<D>(`/api/storage/disk?days=${n}`).then(setD).catch((e) => setMsg((e as Error).message));
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const g = (b: number) => (b > 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${(b / 1e6).toFixed(0)} MB`);
-  const clean = async () => {
-    if (!d?.cleanable.videos || !confirm(`Delete the local MP4 files of ${d.cleanable.videos} video(s) that are already on YouTube (older than ${days} days)? This frees ${g(d.cleanable.bytes)}. The videos stay on YouTube; this cannot be undone on this computer.`)) return;
-    setBusy(true); setMsg("");
-    try { const r = await post<{ videos: number; freed: number }>("/api/storage/disk", { days }); setMsg(`Freed ${g(r.freed)} from ${r.videos} video(s).`); load(); }
-    catch (e) { setMsg((e as Error).message); } finally { setBusy(false); }
-  };
   if (!d) return msg ? <p className="border-b border-white/5 p-5 text-xs text-rose-300">{msg}</p> : null;
+  const rows: { t: T; label: string; hint: string; n: number; bytes: number; ask: string }[] = [
+    { t: "videos", label: "Videos already on YouTube", hint: "Local MP4 and Shorts files. The video stays on YouTube; title, link and thumbnail stay in the Queue.", n: d.cleanable.videos, bytes: d.cleanable.bytes,
+      ask: `Delete the local MP4 files of ${d.cleanable.videos} video(s) that are already on YouTube? The videos stay on YouTube. This cannot be undone on this computer.` },
+    { t: "work", label: "Cache (work files)", hint: "Keyframes, clips and sounds kept so Resume does not pay twice. Only for finished or deleted videos, and failed ones untouched for the days set above.", n: d.cleanWork.items, bytes: d.cleanWork.bytes,
+      ask: `Delete the cache of ${d.cleanWork.items} video(s)? A failed video in this list can no longer be resumed for free: Resume would generate (and pay for) its parts again. This cannot be undone.` },
+    { t: "uploads", label: "Unused uploads", hint: "Your uploaded clips, sounds and images that no queued or failed video and no channel logo uses, older than the days set above.", n: d.cleanUploads.items, bytes: d.cleanUploads.bytes,
+      ask: `Delete ${d.cleanUploads.items} uploaded file(s) nothing uses right now? Duplicating an older video that used them will then use AI for those parts instead. This cannot be undone.` },
+  ];
+  const clean = async (r: (typeof rows)[number]) => {
+    if (!r.n || !confirm(`${r.ask}\n\nFrees ${g(r.bytes)}.`)) return;
+    setBusy(r.t); setMsg("");
+    try { const x = await post<{ items: number; freed: number }>("/api/storage/disk", { target: r.t, days }); setMsg(`${r.label}: freed ${g(x.freed)} (${x.items} item${x.items === 1 ? "" : "s"}).`); load(); }
+    catch (e) { setMsg((e as Error).message); } finally { setBusy(""); }
+  };
   return (
     <div className="space-y-3 border-b border-white/5 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -390,12 +400,17 @@ function DiskUsage() {
       </div>
       <div className="grid gap-2 text-xs sm:grid-cols-3">
         <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Rendered videos</p><p className="font-mono text-white">{g(d.renders)}</p></div>
-        <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Work files (for Resume)</p><p className="font-mono text-white">{g(d.work)}</p></div>
+        <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Cache (for Resume)</p><p className="font-mono text-white">{g(d.work)}</p></div>
         <div className="rounded-lg bg-white/[.03] p-2.5"><p className="text-white/45">Your uploads</p><p className="font-mono text-white">{g(d.uploads)}</p></div>
       </div>
-      <div className="flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
-        <span className="text-white/55">Local copies of videos already on YouTube, older than <input type="number" min={0} max={365} value={days} onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); setDays(n); load(n); }} className="w-12 rounded bg-black/30 px-1 text-center font-mono text-white outline-none" /> days: <b className="text-white">{d.cleanable.videos}</b> ({g(d.cleanable.bytes)})</span>
-        <button disabled={busy || !d.cleanable.videos} onClick={clean} className="rounded-lg border border-white/10 px-3 py-1.5 text-white/80 hover:bg-white/5 disabled:opacity-40">{busy ? "Deleting…" : "Free this space"}</button>
+      <p className="text-xs text-white/55">Only clean up things older than <input type="number" min={0} max={365} value={days} onChange={(e) => { const n = Math.max(0, Number(e.target.value) || 0); setDays(n); load(n); }} className="w-12 rounded bg-black/30 px-1 text-center font-mono text-white outline-none" /> days (0 = everything that is safe to delete). Queued and rendering videos are never touched.</p>
+      <div className="space-y-2">
+        {rows.map((r) => (
+          <div key={r.t} className="flex flex-col gap-2 rounded-lg border border-white/5 bg-white/[.02] p-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+            <span className="text-white/80">{r.label}: <b className="text-white">{r.n}</b> ({g(r.bytes)})<span className="mt-0.5 block text-[11px] text-white/45">{r.hint}</span></span>
+            <button disabled={!!busy || !r.n} onClick={() => clean(r)} className="shrink-0 rounded-lg border border-white/10 px-3 py-1.5 text-white/80 hover:bg-white/5 disabled:opacity-40">{busy === r.t ? "Deleting…" : "Delete"}</button>
+          </div>
+        ))}
       </div>
       {msg && <p className="text-xs text-white/60">{msg}</p>}
     </div>
