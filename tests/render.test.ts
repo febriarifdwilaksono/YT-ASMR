@@ -35,3 +35,20 @@ describe("render (loop pieces joined by stream copy)", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }, 120000);
 });
+
+import { brandName, brandLayout, avatarUrl } from "@/lib/server/brand";
+describe("channel watermark", () => {
+  it("shows the brand part of the channel name", () => {
+    expect(brandName("Velvet Thunder - Rain & Sleep Sounds")).toBe("Velvet Thunder");
+    expect(brandName("Calm Cove | ASMR")).toBe("Calm Cove");
+    expect(brandName("🌧️ Rainy Nights 🌙")).toBe("Rainy Nights");
+    expect(brandName("The Very Long Sleepy Rain Channel Name Here")).toBe("The Very Long Sleepy Rain…");
+  });
+  it("scales with the video height", () => {
+    expect(brandLayout(2160, "Velvet Thunder").logo).toBe(130);
+    expect(brandLayout(1080, "Velvet Thunder").logo).toBe(64);
+  });
+  it("asks YouTube for a sharper avatar", () => {
+    expect(avatarUrl("https://yt3.ggpht.com/abc=s88-c-k-c0x00ffffff-no-rj")).toBe("https://yt3.ggpht.com/abc=s240-c-k-c0x00ffffff-no-rj");
+  });
+});

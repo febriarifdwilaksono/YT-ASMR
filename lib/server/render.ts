@@ -3,6 +3,7 @@ import path from "path";
 import { ffmpeg, run, encodeArgs, probeDuration, filterScriptArgs, type EncoderPref } from "./media";
 import { masterFilter, stereoStage, bedDrift, DEFAULT_MASTER, type Master } from "@/lib/sound-design";
 import { shuffledBed, loudnessEnvelope, audibleRange } from "./audio-loop";
+import { brandOverlay, fpath } from "./brand";
 
 export interface RenderInput {
   dir: string; outDir: string; jobId: string;
@@ -16,6 +17,8 @@ export interface RenderInput {
   master?: Master;
   /** render engine chosen for the job */
   encoder?: EncoderPref;
+  /** channel watermark (name + logo file) shown for the whole video and on the Short */
+  brand?: { name: string; logo: string | null };
 }
 
 /** Seeded RNG so a re-render of the same job gives identical trigger placement. */
@@ -24,6 +27,10 @@ const rng = (seed: number) => () => ((seed = (seed * 16807) % 2147483647) / 2147
 export async function render(r: RenderInput, log: (m: string) => void, progress: (p: number) => void) {
   const total = r.scenes.reduce((a, s) => a + s.seconds, 0);
   const vf = `scale=${r.width}:${r.height}:force_original_aspect_ratio=increase,crop=${r.width}:${r.height},fps=${r.fps},format=yuv420p`;
+  // channel watermark, laid over AFTER the scene fades so it stays on screen without a blink at chapter changes
+  const wm = r.brand ? await brandOverlay(r.dir, r.height, r.brand.name, r.brand.logo) : null;
+  if (wm) log(`brand     → "${r.brand!.name}" + ${r.brand!.logo ? "channel logo" : "letter badge (no logo found)"}, bottom-right, whole video`);
+  const withBrand = (chain: string) => (wm ? `movie='${fpath(wm.png)}'[wm];[in]${chain}[v];[v][wm]overlay=W-w-${wm.margin}:H-h-${wm.margin}:format=auto,format=yuv420p[out]` : chain);
 
   // 1) video. Each scene is a short seamless loop repeated for 20-30 min. Instead of re-encoding every frame of the
   //    whole scene, encode three small pieces once (fade-in head, one loop unit, fade-out tail) and repeat the unit
@@ -36,7 +43,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     const unitF = Math.round((await probeDuration(s.clip)) * fps);
     const p = (n: string) => path.join(r.dir, `seg_${i}_${n}.mp4`);
     const piece = (out: string, frames: number, extra: string, loop: boolean) =>
-      ffmpeg([...(loop ? ["-stream_loop", "-1"] : []), "-i", s.clip, "-an", "-vf", `${vf}${extra}`, "-frames:v", String(frames), ...args, out]);
+      ffmpeg([...(loop ? ["-stream_loop", "-1"] : []), "-i", s.clip, "-an", "-vf", withBrand(`${vf}${extra}`), "-frames:v", String(frames), ...args, out]);
     const headUnits = unitF > 0 ? Math.max(1, Math.ceil((fade * fps) / unitF)) : 0;
     const body = headUnits ? Math.floor((total - headUnits * unitF - fade * fps) / unitF) : -1;
     if (unitF < fps || body < 1) { // too short to split: encode the scene in one go
@@ -160,7 +167,11 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     const sh = path.join(r.outDir, `${r.jobId}_short1.mp4`);
     const len = Math.min(r.shortsSeconds, total);
     const from = Math.max(0, Math.min(3, total - len)); // skip the chapter fade-in so the Short does not open on black
-    await ffmpeg(["-ss", String(from), "-t", String(len), "-i", final, "-vf", "crop=ih*9/16:ih,scale=1080:1920,fade=t=out:st=" + (len - 1) + ":d=1", "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", sh]);
+    // the centre crop cuts off the corner watermark: the Short gets its own, bottom centre above YouTube's caption area
+    const swm = r.brand ? await brandOverlay(r.dir, 1920 * 0.75, r.brand.name, r.brand.logo) : null;
+    const crop = "crop=ih*9/16:ih,scale=1080:1920";
+    const svf = swm ? `movie='${fpath(swm.png)}'[wm];[in]${crop}[v];[v][wm]overlay=(W-w)/2:H*0.62,fade=t=out:st=${len - 1}:d=1[out]` : `${crop},fade=t=out:st=${len - 1}:d=1`;
+    await ffmpeg(["-ss", String(from), "-t", String(len), "-i", final, "-vf", svf, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", sh]);
     shorts.push(sh);
   }
   // the final file holds everything now: free several GB of intermediates (a resume re-uses the final file itself)

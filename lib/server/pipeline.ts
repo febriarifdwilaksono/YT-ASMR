@@ -5,6 +5,7 @@ import { db, type Job } from "./db";
 import { direct } from "./director";
 import { makeKeyframe, makeClip, makeSfx, makeWhisper, stillToLoop, seamlessLoop, ffmpeg } from "./media";
 import { composeThumbnail, hookLines, subLine, bestFrame } from "./thumbnail";
+import { fetchLogo } from "./brand";
 import { kieMedia } from "./media-kie";
 import { findNiche } from "@/lib/niches";
 import { render } from "./render";
@@ -281,10 +282,13 @@ async function execute(job: Job) {
       const { free } = diskSpace(OUT);
       if (free < need) throw new Error(`Not enough free disk space: this render needs about ${gb(need)}, the disk has ${gb(free)} free. Free space (Settings → API Keys → Disk space, or delete old videos) and press Resume.`);
     }
+    // channel watermark: YouTube channel name + avatar (falls back to the AuraFlow channel name and a letter badge)
+    const yt = s.youtube[ch.id];
+    const brand = prevRender ? undefined : { name: yt?.title || ch.name, logo: await fetchLogo(yt?.avatar, dir) };
     const r = prevRender ? reuse("rendered video", prevRender) : await render({
       dir, outDir: OUT, jobId: id, width: W, height: H, fps: 24, shorts: job.options.shorts, shortsSeconds: preview ? 8 : 45, whisper,
       scenes: bp.visual_scenes.map((sc, i) => ({ clip: clips[i], seconds: Math.round(sc.duration_minutes * secPerMin) })),
-      beds, triggers, master: masterFor(job.niche), encoder: job.options.encoder,
+      beds, triggers, master: masterFor(job.niche), encoder: job.options.encoder, brand,
     }, log, (p) => prog(cur)(storageKind() === "s3" ? p * 0.85 : p));
     if (!prevRender) {
       // a fresh render wrote a plain frame as <id>.jpg: the designed thumbnail is made again from the NEW video's best frame
