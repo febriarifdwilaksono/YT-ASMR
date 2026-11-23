@@ -290,7 +290,7 @@ function Treatment({ channel, canEdit }: { channel: Channel; canEdit: boolean })
               <Picker accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" label={f.brandLogo ? "Replace logo" : "Upload logo"} onDone={([u]) => { if (u.kind !== "image") { alert("Please upload an image (png, jpg, webp)."); return; } setF((v) => ({ ...v, brandLogo: u.id })); }} />
               {f.brandLogo && <button type="button" onClick={() => setF({ ...f, brandLogo: "" })} className="w-full text-[11px] text-white/45 hover:text-rose-300">Remove logo (use YouTube avatar)</button>}
             </div>}
-            <label className="block min-w-[200px] flex-1"><span className="text-xs text-white/50">Channel name on video</span><input disabled={!canEdit} maxLength={40} value={f.brandName} placeholder={yt?.title || c.name} onChange={(e) => setF({ ...f, brandName: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-white/[.03] px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500/50" /></label>
+            <label className="block min-w-[200px] flex-1"><span className="text-xs text-white/50">Channel name on video</span><input disabled={!canEdit} maxLength={40} value={f.brandName} placeholder={(yt?.title || c.name).split(/\s+[-|·•–—]\s+/)[0]} onChange={(e) => setF({ ...f, brandName: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-white/[.03] px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500/50" /></label>
           </div>
           <p className="mt-2 text-[11px] text-white/35">Square logo, at least 256×256 px, is best (it is shown round). Applies to videos rendered from now on.</p>
         </div>
