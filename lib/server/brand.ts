@@ -33,11 +33,11 @@ export function brandLayout(height: number, name: string) {
  * Channel name as shown in the watermark: the brand part before a " - " / " | " / " · " tagline
  * ("Velvet Thunder - Rain & Sleep Sounds" → "Velvet Thunder"), no emoji, at most 28 characters (cut at a word).
  */
-export function brandName(name: string) {
+export function brandName(name: string, typed = false) {
   let clean = name.replace(/[\u0000-\u001f\u{1F000}-\u{1FFFF}\u{2600}-\u{27BF}️]/gu, "").replace(/\s+/g, " ").trim();
   const head = clean.split(/\s+[-|·•–—]\s+/)[0].trim();
-  if (head.length >= 3) clean = head;
-  if (clean.length <= 28) return clean;
+  if (!typed && head.length >= 3) clean = head;
+  if (clean.length <= (typed ? 40 : 28)) return clean;
   const cut = clean.slice(0, 28);
   return (cut.lastIndexOf(" ") > 12 ? cut.slice(0, cut.lastIndexOf(" ")) : cut).trimEnd() + "…";
 }
@@ -66,8 +66,8 @@ export async function fetchLogo(url: string | undefined, dir: string) {
  * Make the transparent watermark PNG for a video `height` px tall. With no logo file, a round badge with the
  * channel's first letter stands in for it. Returns the PNG path.
  */
-export async function brandOverlay(dir: string, height: number, name: string, logo: string | null) {
-  const label = brandName(name) || "Channel";
+export async function brandOverlay(dir: string, height: number, name: string, logo: string | null, typed = false) {
+  const label = brandName(name, typed) || "Channel";
   const L = brandLayout(height, label);
   const out = path.join(dir, `brand_${height}.png`);
   const font = brandFont();

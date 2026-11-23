@@ -282,9 +282,11 @@ async function execute(job: Job) {
       const { free } = diskSpace(OUT);
       if (free < need) throw new Error(`Not enough free disk space: this render needs about ${gb(need)}, the disk has ${gb(free)} free. Free space (Settings → API Keys → Disk space, or delete old videos) and press Resume.`);
     }
-    // channel watermark: YouTube channel name + avatar (falls back to the AuraFlow channel name and a letter badge)
+    // channel watermark: the name/logo set in Channel Treatment, else the YouTube channel name + avatar
+    // (else the AuraFlow channel name and a letter badge)
     const yt = s.youtube[ch.id];
-    const brand = prevRender ? undefined : { name: yt?.title || ch.name, logo: await fetchLogo(yt?.avatar, dir) };
+    const ownLogo = ch.brandLogo ? uploadPath(job.workspaceId, ch.brandLogo) : null;
+    const brand = prevRender ? undefined : { name: ch.brandName || yt?.title || ch.name, typed: !!ch.brandName, logo: ownLogo || (await fetchLogo(yt?.avatar, dir)) };
     const r = prevRender ? reuse("rendered video", prevRender) : await render({
       dir, outDir: OUT, jobId: id, width: W, height: H, fps: 24, shorts: job.options.shorts, shortsSeconds: preview ? 8 : 45, whisper,
       scenes: bp.visual_scenes.map((sc, i) => ({ clip: clips[i], seconds: Math.round(sc.duration_minutes * secPerMin) })),

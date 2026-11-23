@@ -23,7 +23,7 @@ const fmt = (n: number) => (n > 1024 ** 3 ? (n / 1024 ** 3).toFixed(1) + " GB" :
 
 /** Pick file(s), upload them one by one with progress, then hand back all stored uploads at once
  *  (one state update, so picking several audio files keeps every one of them). */
-function Picker({ accept, label, onDone, multiple }: { accept: string; label: string; onDone: (u: Upload[]) => void; multiple?: boolean }) {
+export function Picker({ accept, label, onDone, multiple }: { accept: string; label: string; onDone: (u: Upload[]) => void; multiple?: boolean }) {
   const ref = useRef<HTMLInputElement>(null);
   const [pct, setPct] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);

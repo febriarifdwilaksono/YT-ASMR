@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { api, post } from "@/lib/api";
+import { api, post, uploadUrl } from "@/lib/api";
+import { Picker } from "./ManualAssets";
 import { Eye, Pencil, Send, Trash2, RotateCcw, Activity, Link2, KeyRound, CheckCircle2, Loader2, Youtube, Users, ShieldCheck, Clock, Image as ImageIcon, Type, TrendingUp, Flame, Ban } from "lucide-react";
 import { Card, CardHead, Badge, Bar, Seg, Toggle, statusTone } from "./ui";
 import { type Channel } from "@/lib/data";
@@ -251,15 +252,18 @@ function YouTubeAccounts({ channels, st, setSt, isOwner }: { channels: Channel[]
 }
 
 function Treatment({ channel, canEdit }: { channel: Channel; canEdit: boolean }) {
-  const c = channel as Channel & { brandGuide?: string; autopilot?: boolean; autopilotAt?: number; autopilotPerDay?: number; requireReview?: boolean };
+  const c = channel as Channel & { brandGuide?: string; brandName?: string; brandLogo?: string; autopilot?: boolean; autopilotAt?: number; autopilotPerDay?: number; requireReview?: boolean };
   // Autopilot spends kie.ai credits on its own, so it is only on when the user switched it on
-  type F = { niche: string; language: string; persona: string; cadence: string; brandGuide: string; autopilot: boolean; autopilotAt?: number; autopilotPerDay: number; requireReview: boolean };
-  const formOf = (x: typeof c): F => ({ niche: x.niche, language: x.language, persona: x.persona, cadence: x.cadence, brandGuide: x.brandGuide ?? "", autopilot: x.autopilot === true && typeof x.autopilotAt === "number", autopilotAt: x.autopilotAt, autopilotPerDay: x.autopilotPerDay ?? 1, requireReview: x.requireReview === true });
+  type F = { niche: string; language: string; persona: string; cadence: string; brandGuide: string; brandName: string; brandLogo: string; autopilot: boolean; autopilotAt?: number; autopilotPerDay: number; requireReview: boolean };
+  const formOf = (x: typeof c): F => ({ niche: x.niche, language: x.language, persona: x.persona, cadence: x.cadence, brandGuide: x.brandGuide ?? "", brandName: x.brandName ?? "", brandLogo: x.brandLogo ?? "", autopilot: x.autopilot === true && typeof x.autopilotAt === "number", autopilotAt: x.autopilotAt, autopilotPerDay: x.autopilotPerDay ?? 1, requireReview: x.requireReview === true });
   const [f, setF] = useState<F>(formOf(c));
   const base = useRef<F>(formOf(c)); // what the server has, to send only real changes
   const [saved, setSaved] = useState<"" | "ok" | string>("");
   // the channel list in the parent can be older than the server: load this channel fresh, so a stale form never overwrites newer settings
   useEffect(() => { api<typeof c>(`/api/channels/${c.id}`).then((x) => { base.current = formOf(x); setF(formOf(x)); }).catch(() => {}); }, [c.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // connected YouTube channel: its name and avatar are the watermark when nothing is set here
+  const [yt, setYt] = useState<{ title?: string; avatar?: string } | null>(null);
+  useEffect(() => { api<{ youtube?: Record<string, { title?: string; avatar?: string }> }>("/api/settings").then((s) => setYt(s.youtube?.[c.id] ?? null)).catch(() => {}); }, [c.id]);
   const save = async () => {
     const patch = Object.fromEntries(Object.entries(f).filter(([k, v]) => base.current[k as keyof F] !== v));
     if (!Object.keys(patch).length) { setSaved("ok"); setTimeout(() => setSaved(""), 1500); return; }
@@ -276,6 +280,20 @@ function Treatment({ channel, canEdit }: { channel: Channel; canEdit: boolean })
           <label key={k} className="block"><span className="text-xs text-white/50">{l}</span><input disabled={!canEdit} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-white/[.03] px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500/50" /></label>
         ))}
         <label className="block md:col-span-2"><span className="text-xs text-white/50">Brand & style guide</span><textarea disabled={!canEdit} rows={3} value={f.brandGuide} placeholder="e.g. Moody cinematic, warm amber interior vs cold blue exterior, no faces, no text." onChange={(e) => setF({ ...f, brandGuide: e.target.value })} className="mt-1 w-full resize-none rounded-xl border border-white/10 bg-white/[.03] p-3 text-sm outline-none" /></label>
+        <div className="rounded-xl border border-white/5 bg-white/[.02] px-4 py-3 md:col-span-2">
+          <span className="text-sm text-white/80">Video watermark<span className="block text-[11px] text-white/45">Your channel logo and name in the bottom-right corner of every video (and centred on the Short), for the whole length. Left empty: the YouTube channel name and avatar are used. Press Save changes after editing.</span></span>
+          <div className="mt-3 flex flex-wrap items-center gap-4">
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 border-white/70 bg-white/5">
+              {f.brandLogo || yt?.avatar ? <img src={f.brandLogo ? uploadUrl(f.brandLogo) : yt!.avatar!.replace(/=s\d+(-|$)/, "=s240$1")} alt="Channel logo" className="h-full w-full object-cover" /> : <span className="text-xl font-semibold text-white/60">{(f.brandName || c.name).replace(/[^\p{L}\p{N}]/gu, "").charAt(0).toUpperCase() || "?"}</span>}
+            </div>
+            {canEdit && <div className="w-48 space-y-1.5">
+              <Picker accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" label={f.brandLogo ? "Replace logo" : "Upload logo"} onDone={([u]) => { if (u.kind !== "image") { alert("Please upload an image (png, jpg, webp)."); return; } setF((v) => ({ ...v, brandLogo: u.id })); }} />
+              {f.brandLogo && <button type="button" onClick={() => setF({ ...f, brandLogo: "" })} className="w-full text-[11px] text-white/45 hover:text-rose-300">Remove logo (use YouTube avatar)</button>}
+            </div>}
+            <label className="block min-w-[200px] flex-1"><span className="text-xs text-white/50">Channel name on video</span><input disabled={!canEdit} maxLength={40} value={f.brandName} placeholder={yt?.title || c.name} onChange={(e) => setF({ ...f, brandName: e.target.value })} className="mt-1 w-full rounded-xl border border-white/10 bg-white/[.03] px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500/50" /></label>
+          </div>
+          <p className="mt-2 text-[11px] text-white/35">Square logo, at least 256×256 px, is best (it is shown round). Applies to videos rendered from now on.</p>
+        </div>
         <div className="rounded-xl border border-white/5 bg-white/[.02] px-4 py-3 md:col-span-2">
           <div className="flex items-center justify-between gap-3"><span className="text-sm text-white/80">Autopilot: make new videos by itself</span><Toggle on={f.autopilot} set={(b) => canEdit && setF({ ...f, autopilot: b, autopilotAt: b ? Date.now() : undefined })} /></div>
           <p className="mt-1 text-[11px] leading-relaxed text-white/45">While AuraFlow is running, it creates up to <input type="number" min={1} max={6} disabled={!canEdit} value={f.autopilotPerDay} onChange={(e) => setF({ ...f, autopilotPerDay: Math.max(1, Math.min(6, Number(e.target.value) || 1)) })} className="w-10 rounded bg-black/30 px-1 text-center font-mono text-white outline-none" /> video(s) per day for this channel, one at a time, each with a fresh concept and the settings of your last video. It costs kie.ai credits per video and pauses (with a notification) when the balance gets low or a video fails.</p>

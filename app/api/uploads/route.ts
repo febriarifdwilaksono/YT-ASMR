@@ -2,7 +2,7 @@ import fs from "fs";
 import { Readable } from "stream";
 import { pipeline } from "stream/promises";
 import { handle, json, wsOf } from "@/lib/server/http";
-import { newUploadId, uploadTarget, kindOf, MAX_UPLOAD_BYTES } from "@/lib/server/uploads";
+import { newUploadId, uploadTarget, kindOf, uploadPath, MAX_UPLOAD_BYTES } from "@/lib/server/uploads";
 import { probeDuration } from "@/lib/server/media";
 import { sniffMatches } from "@/lib/server/magic";
 export const dynamic = "force-dynamic";
@@ -33,4 +33,15 @@ export const POST = handle(async (req) => {
   if (!kind || !sniffMatches(target, kind)) { fs.rmSync(target, { force: true }); return json({ error: `This file is not a real ${kind || "media"} file (its content doesn't match the .${id.split(".").pop()} extension).` }, 415); }
   const duration = kind === "image" ? undefined : await probeDuration(target); // seconds, shown in the UI (loop count)
   return json({ id, kind, name, size, duration }, 201);
+});
+
+/** GET ?id=<upload id> → an uploaded image of this workspace (logo preview). Images only. */
+export const GET = handle(async (req) => {
+  const ws = await wsOf(req, "Viewer");
+  const id = req.nextUrl.searchParams.get("id") || "";
+  const f = kindOf(id) === "image" ? uploadPath(ws, id) : null;
+  if (!f) return json({ error: "not found" }, 404);
+  const ext = id.split(".").pop();
+  const type = ext === "png" ? "image/png" : ext === "webp" ? "image/webp" : "image/jpeg";
+  return new Response(fs.readFileSync(f), { headers: { "Content-Type": type, "Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff" } });
 });

@@ -5,6 +5,8 @@ export interface Channel {
   cadence: string; nextUpload: string; uploads: number; ctr: number; avd: string; risk: number; language: string; persona: string;
   /** set once real YouTube Analytics data has been synced */
   live?: boolean; lastSync?: number; syncError?: string; daily?: { d: string; v: number; subs: number; min?: number }[];
+  /** video watermark, typed/uploaded by the user; empty = YouTube channel name / avatar */
+  brandName?: string; brandLogo?: string;
 }
 
 export const WORKSPACES = [

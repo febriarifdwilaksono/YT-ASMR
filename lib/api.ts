@@ -1,5 +1,7 @@
 let WS = "";
 export const setWorkspace = (id: string) => { WS = id; };
+/** URL of an uploaded image of the current workspace (for <img>, which cannot send the workspace header). */
+export const uploadUrl = (id: string) => `/api/uploads?id=${encodeURIComponent(id)}${WS ? `&ws=${encodeURIComponent(WS)}` : ""}`;
 
 export async function api<T = unknown>(path: string, init: RequestInit & { body?: string } = {}): Promise<T> {
   const r = await fetch(path, { ...init, headers: { "Content-Type": "application/json", ...(WS ? { "x-workspace": WS } : {}), ...(init.headers || {}) }, cache: "no-store" });

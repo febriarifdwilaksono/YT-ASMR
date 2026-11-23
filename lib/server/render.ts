@@ -18,7 +18,7 @@ export interface RenderInput {
   /** render engine chosen for the job */
   encoder?: EncoderPref;
   /** channel watermark (name + logo file) shown for the whole video and on the Short */
-  brand?: { name: string; logo: string | null };
+  brand?: { name: string; logo: string | null; typed?: boolean };
 }
 
 /** Seeded RNG so a re-render of the same job gives identical trigger placement. */
@@ -28,7 +28,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
   const total = r.scenes.reduce((a, s) => a + s.seconds, 0);
   const vf = `scale=${r.width}:${r.height}:force_original_aspect_ratio=increase,crop=${r.width}:${r.height},fps=${r.fps},format=yuv420p`;
   // channel watermark, laid over AFTER the scene fades so it stays on screen without a blink at chapter changes
-  const wm = r.brand ? await brandOverlay(r.dir, r.height, r.brand.name, r.brand.logo) : null;
+  const wm = r.brand ? await brandOverlay(r.dir, r.height, r.brand.name, r.brand.logo, r.brand.typed) : null;
   if (wm) log(`brand     → "${r.brand!.name}" + ${r.brand!.logo ? "channel logo" : "letter badge (no logo found)"}, bottom-right, whole video`);
   const withBrand = (chain: string) => (wm ? `movie='${fpath(wm.png)}'[wm];[in]${chain}[v];[v][wm]overlay=W-w-${wm.margin}:H-h-${wm.margin}:format=auto,format=yuv420p[out]` : chain);
 
@@ -168,7 +168,7 @@ export async function render(r: RenderInput, log: (m: string) => void, progress:
     const len = Math.min(r.shortsSeconds, total);
     const from = Math.max(0, Math.min(3, total - len)); // skip the chapter fade-in so the Short does not open on black
     // the centre crop cuts off the corner watermark: the Short gets its own, bottom centre above YouTube's caption area
-    const swm = r.brand ? await brandOverlay(r.dir, 1920 * 0.75, r.brand.name, r.brand.logo) : null;
+    const swm = r.brand ? await brandOverlay(r.dir, 1920 * 0.75, r.brand.name, r.brand.logo, r.brand.typed) : null;
     const crop = "crop=ih*9/16:ih,scale=1080:1920";
     const svf = swm ? `movie='${fpath(swm.png)}'[wm];[in]${crop}[v];[v][wm]overlay=(W-w)/2:H*0.62,fade=t=out:st=${len - 1}:d=1[out]` : `${crop},fade=t=out:st=${len - 1}:d=1`;
     await ffmpeg(["-ss", String(from), "-t", String(len), "-i", final, "-vf", svf, "-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", sh]);

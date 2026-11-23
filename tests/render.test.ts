@@ -52,3 +52,9 @@ describe("channel watermark", () => {
     expect(avatarUrl("https://yt3.ggpht.com/abc=s88-c-k-c0x00ffffff-no-rj")).toBe("https://yt3.ggpht.com/abc=s240-c-k-c0x00ffffff-no-rj");
   });
 });
+describe("typed watermark name", () => {
+  it("keeps a typed name as written (emoji removed, up to 40 characters)", () => {
+    expect(brandName("Velvet Thunder - Rain & Sleep", true)).toBe("Velvet Thunder - Rain & Sleep");
+    expect(brandName("🌧️ Velvet Thunder", true)).toBe("Velvet Thunder");
+  });
+});

@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/lib/server/db";
 import { handle, json, wsOf } from "@/lib/server/http";
 import { HttpError } from "@/lib/server/auth";
+import { kindOf, uploadPath } from "@/lib/server/uploads";
 export const dynamic = "force-dynamic";
 const own = async (req: NextRequest, id: string, min: "Viewer" | "Editor" = "Editor") => {
   const ws = await wsOf(req, min);
@@ -11,8 +12,14 @@ const own = async (req: NextRequest, id: string, min: "Viewer" | "Editor" = "Edi
 };
 export const GET = handle(async (req, { params }) => json(await own(req, params.id, "Viewer")));
 export const PATCH = handle(async (req, { params }) => {
-  await own(req, params.id);
+  const c = await own(req, params.id);
   const { id: _i, workspaceId: _w, ...patch } = await req.json();
+  // watermark: name up to 40 characters; logo must be an image uploaded to this workspace ("" = remove)
+  if ("brandName" in patch) patch.brandName = String(patch.brandName ?? "").replace(/\s+/g, " ").trim().slice(0, 40);
+  if ("brandLogo" in patch) {
+    patch.brandLogo = String(patch.brandLogo ?? "");
+    if (patch.brandLogo && (kindOf(patch.brandLogo) !== "image" || !uploadPath(c.workspaceId, patch.brandLogo))) throw new HttpError(400, "Logo must be an uploaded image (png, jpg, webp).");
+  }
   return json(await db.updateChannel(params.id, patch));
 });
 export const DELETE = handle(async (req, { params }) => {
