@@ -56,13 +56,11 @@ export const KIE_MODELS: KieModel[] = [
   { key: "hailuo-2-3-std", id: "hailuo/2-3-image-to-video-standard", name: "Hailuo 2.3 Standard (cheapest AI video)", modality: "video", tier: "budget", priceCredits: 30, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true, recommended: true,
     why: "Cheapest AI image-to-video on kie: 30 credits (~$0.15) per 6s 768P clip. Natural micro-motion, plenty for calm ASMR loops.",
     input: (o) => ({ prompt: o.prompt.slice(0, 5000), image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
-  // First + last frame = the same keyframe: the clip ends where it starts, a natural loop (the crossfade then only polishes it).
-  { key: "hailuo-02-512", id: "hailuo/02-image-to-video-standard", name: "Hailuo 02 Standard 512P (lowest cost, native loop)", modality: "video", tier: "budget", priceCredits: 12, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
-    why: "12 credits (~$0.06) per 6s 512P clip: 60% cheaper than Hailuo 2.3. Upscaled to 1080p/4K it is softer, which suits dark, calm sleep scenes. Same image as first and last frame, so the clip loops back to its start.",
-    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, end_image_url: o.imageUrl, duration: "6", resolution: "512P" }) },
-  { key: "seedance-lite-720", id: "bytedance/v1-lite-image-to-video", name: "Seedance V1 Lite 720p (native loop)", modality: "video", tier: "budget", priceCredits: 22.5, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: true,
-    why: "22.5 credits (~$0.11) per 5s 720p clip, cheaper than Hailuo 2.3 Standard. Uses the keyframe as first and last frame for a natural loop.",
-    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, end_image_url: o.imageUrl, resolution: "720p", duration: "5", camera_fixed: true }) }, // locked camera suits ambience loops
+  // No end_image_url: kie fails every Hailuo 02 task that gets the same picture as first and last frame
+  // ("Internal Error", Nov 2026). The render's crossfade makes the clip loop instead.
+  { key: "hailuo-02-512", id: "hailuo/02-image-to-video-standard", name: "Hailuo 02 Standard 512P (lowest cost)", modality: "video", tier: "budget", priceCredits: 12, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
+    why: "12 credits (~$0.06) per 6s 512P clip: 60% cheaper than Hailuo 2.3. Upscaled to 1080p/4K it is softer, which suits dark, calm sleep scenes.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, duration: "6", resolution: "512P" }) },
   { key: "hailuo-2-3", id: "hailuo/2-3-image-to-video-pro", name: "Hailuo 2.3 Pro", modality: "video", tier: "budget", priceCredits: 45, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
     why: "45 credits (~$0.225) per 6s 768P clip (kie pricing page). Slightly richer motion than Standard.",
     // duration ("6"|"10") and resolution ("768P"|"1080P") are required by kie; 10s is not allowed at 1080P
@@ -99,7 +97,9 @@ export const KIE_MODELS: KieModel[] = [
 ];
 
 export const TIERS: Tier[] = ["budget", "balanced", "premium"];
-export const modelByKey = (k?: string) => KIE_MODELS.find((m) => m.key === k);
+/** Models kie.ai withdrew or that stopped working there, mapped to their replacement so saved settings keep working. */
+export const RETIRED_MODELS: Record<string, string> = { "eleven-sfx-v2": "suno-sounds", "suno-v5": "suno-v6", "seedance-lite-720": "hailuo-02-512" };
+export const modelByKey = (k?: string) => KIE_MODELS.find((m) => m.key === k) ?? (k && RETIRED_MODELS[k] ? KIE_MODELS.find((m) => m.key === RETIRED_MODELS[k]) : undefined);
 
 /** USD for one use (one image, one clip of `seconds`, one request/song). null if price unknown. */
 export function unitCostUsd(m: KieModel, override?: number | null, seconds = 5) {

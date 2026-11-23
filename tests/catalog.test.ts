@@ -42,3 +42,14 @@ it2("budget visuals buy no clips and use the cheapest image", () => {
   expect2(b.parts.clips).toBe(0);
   expect2(b.parts.keyframes!).toBeLessThan(0.02);
 });
+
+describe("image-to-video models that kie.ai rejects", () => {
+  it("Hailuo 02 is sent without an end frame (kie fails same first+last frame)", () => {
+    const input = modelByKey("hailuo-02-512")!.input({ prompt: "rain", imageUrl: "https://x/y.png" });
+    expect(input).not.toHaveProperty("end_image_url");
+    expect(input.image_url).toBe("https://x/y.png");
+  });
+  it("a saved Seedance V1 Lite selection resolves to Hailuo 02", () => {
+    expect(modelByKey("seedance-lite-720")?.key).toBe("hailuo-02-512");
+  });
+});

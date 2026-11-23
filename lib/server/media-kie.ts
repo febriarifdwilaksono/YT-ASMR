@@ -1,5 +1,5 @@
 import path from "path";
-import { modelByKey, unitCostUsd, DEFAULT_SELECTION, type KieSelection, type Modality } from "@/lib/kie-catalog";
+import { modelByKey, RETIRED_MODELS, unitCostUsd, DEFAULT_SELECTION, type KieSelection, type Modality } from "@/lib/kie-catalog";
 import fs from "fs";
 import { runTask, runSuno, download, type TaskSlot } from "./kie";
 import type { JobCheckpoint } from "./db-types";
@@ -16,9 +16,7 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
   };
   const have = (file: string) => fs.existsSync(file) && fs.statSync(file).size > 0;
   const reuse = (file: string) => { log(`resume    ↻ reusing ${path.basename(file)} (no new API call)`); return file; };
-  // models kie.ai has withdrawn are mapped to their replacement so saved settings keep working
-  const RETIRED: Record<string, string> = { "eleven-sfx-v2": "suno-sounds", "suno-v5": "suno-v6" };
-  const pick = (m: Modality) => { const k = sel[m] ?? DEFAULT_SELECTION[m]; const x = modelByKey(RETIRED[k] ?? k); if (!x) throw new Error(`Unknown kie model for ${m}`); return x; };
+  const pick = (m: Modality) => { const k = sel[m] ?? DEFAULT_SELECTION[m]; const x = modelByKey(RETIRED_MODELS[k] ?? k); if (!x) throw new Error(`Unknown kie model for ${m}`); return x; };
   const charge = (m: ReturnType<typeof pick>, seconds?: number) => { const c = unitCostUsd(m, prices[m.key], seconds); if (c != null) cost(c); };
   return {
     describe: () => `${pick("image").name} + ${pick("video").name} + ${pick("sound").name} (kie.ai)`,
@@ -59,13 +57,24 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
       return out;
     },
     async clip(motion: string, keyUrl: string, i: number, dir: string) {
-      const m = pick("video");
       const out = path.join(dir, `clip_${i}.mp4`);
       if (have(out)) return reuse(out);
-      const sl = slot(`clip_${i}`);
-      const [url] = await runTask(key, m, m.input({ prompt: motion, imageUrl: keyUrl, seconds: m.clipSeconds ?? 5 }), log, 30, sl, () => charge(m, m.clipSeconds ?? 5));
-      await download(url, out); sl?.set(undefined);
-      return out;
+      const run = async (m: ReturnType<typeof pick>) => {
+        // the slot carries the model key: a task of another model is never polled as if it were this one
+        const sl = slot(`clip_${i}_${m.key}`);
+        const [url] = await runTask(key, m, m.input({ prompt: motion, imageUrl: keyUrl, seconds: m.clipSeconds ?? 5 }), log, 30, sl, () => charge(m, m.clipSeconds ?? 5));
+        await download(url, out); sl?.set(undefined);
+        return out;
+      };
+      const m = pick("video");
+      try { return await run(m); }
+      catch (e) {
+        // kie failed the task itself (not charged): try the other cheap model once instead of failing the video
+        const alt = modelByKey(m.key === "hailuo-02-512" ? "hailuo-2-3-std" : "hailuo-02-512")!;
+        if ((e as { kind?: string }).kind !== "failed") throw e;
+        log(`kie       ⚠ ${m.name} failed on kie.ai, trying ${alt.name} for this scene`);
+        return run(alt);
+      }
     },
     async sound(prompt: string, seconds: number, name: string, dir: string) {
       const m = pick("sound");
