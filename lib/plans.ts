@@ -31,6 +31,12 @@ export const UNLIMITED: Plan = { id: "agency", name: "Unlimited (self-hosted)", 
 
 /** Video length choices: whole hours, 1 to 9. */
 export const DURATION_HOURS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+/** Scene (chapter) counts the studio offers. 1-2 scenes = one look for the whole video (YouTube needs 3+ chapters, so none are listed). */
+export const SCENE_COUNTS = [1, 2, 4, 6];
+export function sceneCount(v: unknown) {
+  const n = Number(v);
+  return SCENE_COUNTS.includes(n) ? n : 4;
+}
 /** Any requested length → minutes (60-540, whole hours); anything else falls back to 2 hours. */
 export function videoDurationMin(v: unknown) {
   const n = Number(v);

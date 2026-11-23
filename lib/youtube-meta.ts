@@ -55,8 +55,7 @@ export function chapterBlock(chapters: { title: string; seconds: number }[]) {
 /** Replace any timestamps the AI wrote (often wrong) with exact chapters computed from the real scene lengths. */
 export function withChapters(description: string, chapters: { title: string; seconds: number }[]) {
   const block = chapterBlock(chapters);
-  if (!block) return description;
   const kept = description.split("\n").filter((l) => !/^\s*\(?\d{1,2}:\d{2}(:\d{2})?\)?(\s|$)/.test(l) && !/^\s*(chapters?|timestamps?)\s*:?\s*$/i.test(l));
   const text = cutBytes(kept.join("\n").replace(/\n{3,}/g, "\n\n").trim(), 5000 - Buffer.byteLength(block, "utf8") - 2);
-  return `${text}\n\n${block}`;
+  return block ? `${text}\n\n${block}` : text;
 }

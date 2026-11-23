@@ -6,7 +6,9 @@ import { Card, CardHead, Badge, Bar, Seg, Toggle } from "./ui";
 import NicheSelect from "./NicheSelect";
 import ManualAssets, { emptyManual, manualPayload, type ManualState } from "./ManualAssets";
 import { findNiche } from "@/lib/niches";
-import { DURATION_HOURS, videoDurationMin } from "@/lib/plans";
+import { DURATION_HOURS, sceneCount, videoDurationMin } from "@/lib/plans";
+
+const SCENE_OPTS = ["1 Scene", "2 Scenes", "4 Scenes", "6 Scenes"];
 import { type Channel } from "@/lib/data";
 import { api, post } from "@/lib/api";
 import { estimateVideoCost, DEFAULT_SELECTION, type KieSelection } from "@/lib/kie-catalog";
@@ -28,7 +30,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const [prompt, setPrompt] = useState(PRESETS[0].p);
   const [dur, setDur] = useState(120); // minutes, 1-9 hours
   const [res, setRes] = useState<"4K 24fps" | "1080p">("4K 24fps");
-  const [scenes, setScenes] = useState<"4 Scenes" | "6 Scenes">("4 Scenes");
+  const [scenes, setScenes] = useState("4 Scenes");
   const [sounds, setSounds] = useState<"1" | "2" | "3" | "4">("2");
   const [shorts, setShorts] = useState(true);
   const [mode, setMode] = useState<"Prime-Time 21:00" | "Private Draft">("Prime-Time 21:00");
@@ -45,7 +47,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   }, []);
   useEffect(() => { if (encAvail && ((encoder === "amd" && !encAvail.amd) || (encoder === "nvidia" && !encAvail.nvidia))) setEncoderState("auto"); }, [encAvail, encoder]);
   const setEncoder = (v: Enc) => { setEncoderState(v); try { localStorage.setItem("af.encoder", v); } catch { /* storage blocked */ } };
-  const nSc = scenes === "6 Scenes" ? 6 : 4;
+  const nSc = sceneCount(parseInt(scenes));
   // AI video off: at least one uploaded video (scenes without one reuse it, looped seamlessly)
   const hasVideo = Array.from({ length: nSc }, (_, i) => manual.scenes[i]?.kind === "video").some(Boolean);
   const missingVideos = aiVideo || hasVideo ? [] : [0];
@@ -69,7 +71,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const [conceptBusy, setConceptBusy] = useState(false);
   const newConcept = async (forNiche = niche) => {
     setConceptBusy(true);
-    try { const r = await post<{ concept: string }>("/api/concept", { niche: forNiche, scenes: scenes === "6 Scenes" ? 6 : 4, channelId: channel.id }); if (r.concept) setPrompt(r.concept); }
+    try { const r = await post<{ concept: string }>("/api/concept", { niche: forNiche, scenes: nSc, channelId: channel.id }); if (r.concept) setPrompt(r.concept); }
     catch { /* keep the current prompt */ }
     finally { setConceptBusy(false); }
   };
@@ -149,7 +151,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   useEffect(() => {
     try {
       const p = JSON.parse(localStorage.getItem(presetKey) || "null");
-      if (p) { setDur(p.dur === "60 Mins" ? 60 : videoDurationMin(p.dur)); setRes(p.res ?? "4K 24fps"); setScenes(p.scenes ?? "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setSounds(p.sounds ?? "2"); }
+      if (p) { setDur(p.dur === "60 Mins" ? 60 : videoDurationMin(p.dur)); setRes(p.res ?? "4K 24fps"); setScenes(SCENE_OPTS.includes(p.scenes) ? p.scenes : "4 Scenes"); setVisual(p.visual ?? "AI Video"); setAiVideo(p.aiVideo ?? true); setShorts(p.shorts ?? true); setMode(p.mode ?? "Prime-Time 21:00"); setSounds(p.sounds ?? "2"); }
     } catch { /* storage blocked or bad JSON */ }
     loadedPreset.current = presetKey;
   }, [presetKey]);
@@ -165,7 +167,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
     catch (e) { setRunning(false); setErr((e as Error).message); }
   };
   const overall = Math.round(prog.reduce((a, b) => a + b, 0) / 5);
-  const fallbackCost = ((dur >= 120 ? 0.42 : 0.28) * (res === "4K 24fps" ? 1 : 0.7) * (scenes === "6 Scenes" ? 1.3 : 1) + (shorts ? 0.04 : 0));
+  const fallbackCost = ((dur >= 120 ? 0.42 : 0.28) * (res === "4K 24fps" ? 1 : 0.7) * ({ 1: 0.55, 2: 0.7, 4: 1, 6: 1.3 }[nSc] ?? 1) + (shorts ? 0.04 : 0));
   // sound layers: the AI Director writes up to 4 beds + 6 triggers, typically ~8 paid sound generations
   const kieEst = kieCfg?.kieKey ? estimateVideoCost({ ...DEFAULT_SELECTION, ...(kieCfg.kieModels || {}) }, nSc, Number(sounds), kieCfg.kiePrices || {}, visual === "Budget", !aiVideo, visual === "Hybrid" ? 1 : nSc) : null;
   // ETA from this machine's own finished jobs with the same length and resolution (median), else a rough first guess
@@ -219,7 +221,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-white/5 pt-4 text-xs">
           <span className="flex items-center gap-2 text-white/45">Duration <select value={dur} onChange={(e) => setDur(Number(e.target.value))} title="Video length, 1 to 9 hours. Longer videos only take longer to render and more disk space: the AI visuals and sounds are made once and looped, so the AI cost stays the same." className="rounded-lg border border-white/10 bg-card px-2 py-1 text-xs text-white outline-none">{DURATION_HOURS.map((h) => <option key={h} value={h * 60}>{h} hour{h > 1 ? "s" : ""}</option>)}</select></span>
           <span className="flex items-center gap-2 text-white/45">Resolution <Seg opts={["4K 24fps", "1080p"]} v={res} set={setRes} /></span>
-          <span className="flex items-center gap-2 text-white/45">Chapters <Seg opts={["4 Scenes", "6 Scenes"]} v={scenes} set={setScenes} /></span>
+          <span className="flex items-center gap-2 text-white/45" title="Number of scenes (different shots), one chapter each. 1-2 scenes: one look for the whole video, cheaper, but YouTube shows no chapter bar (needs 3+) and the originality check marks it for review (private draft).">Chapters <Seg opts={SCENE_OPTS} v={scenes} set={setScenes} /></span>
           <span className="flex items-center gap-2 text-white/45" title="How many AI sounds are generated (each one is a paid request). 1 = one complete ambience, no accents. 2 = ambience + 1 accent (recommended). 3 = ambience + 2 accents. 4 = 2 ambience layers + 2 accents. Accents play at random times, each hit varied in pitch, level, pan and distance, so even 2 sounds stay natural for hours.">Sounds <Seg opts={["1", "2", "3", "4"]} v={sounds} set={setSounds} /></span>
           <span className="flex items-center gap-2 text-white/45" title="On: AI makes the visuals. Off: no AI visuals at all; you must upload a video for every scene (Manual assets).">AI Video <Toggle on={aiVideo} set={setAiVideo} /></span>
           {aiVideo && <span className="flex items-center gap-2 text-white/45" title="AI Video: AI image + AI video clip for every scene. Hybrid: scene 1 gets an AI video clip (first impression), the other scenes are AI images with free camera motion (about 65% cheaper). Budget: cheapest AI image (Z-Image, ~$0.004) + free camera motion, no video API. Best when the sound is what matters.">Visuals <Seg opts={["AI Video", "Hybrid", "Budget"]} v={visual} set={setVisual} /></span>}
@@ -248,7 +250,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
         {json && (
           <pre className="mt-4 max-h-72 overflow-auto rounded-xl border border-white/10 bg-black/40 p-4 font-mono text-[11px] leading-relaxed text-white/70">{jobBp ? `// blueprint written by the AI Director for the job shown below\n${JSON.stringify(jobBp, null, 2)}` : "// structure only: the AI Director writes the real blueprint when the job starts\n" + JSON.stringify({
             project_metadata: { niche_category: n?.category, niche, target_duration_minutes: dur, use_native_video_audio: !!n?.native, channel: channel.name, language: channel.language },
-            visual_scenes: Array.from({ length: scenes === "6 Scenes" ? 6 : 4 }, (_, i) => ({ scene_number: i + 1, duration_minutes: dur / (scenes === "6 Scenes" ? 6 : 4), video_motion_prompt: "static locked tripod shot, seamless micro-motion, no camera pan or zoom" })),
+            visual_scenes: Array.from({ length: nSc }, (_, i) => ({ scene_number: i + 1, duration_minutes: dur / nSc, video_motion_prompt: "static locked tripod shot, seamless micro-motion, no camera pan or zoom" })),
             audio_architecture: { continuous_bed: ["…"], random_triggers: ["…"], whisper_script: { enabled: !!n?.voice } },
             youtube_seo_packaging: { title: "…", tags: ["…"], shorts_hook_caption: "…" },
           }, null, 2)}</pre>

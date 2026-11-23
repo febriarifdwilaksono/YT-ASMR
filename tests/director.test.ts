@@ -28,3 +28,20 @@ describe("AI Director plan validation", () => {
     expect(() => validate({ ...bp(0) }, 4, 60)).toThrow();
   });
 });
+
+import { sceneCount } from "@/lib/plans";
+import { withChapters } from "@/lib/youtube-meta";
+describe("1-2 scene videos", () => {
+  it("accepts 1, 2, 4 and 6 scenes only", () => {
+    expect([1, 2, 4, 6, 3, 0, "6", undefined].map(sceneCount)).toEqual([1, 2, 4, 6, 4, 4, 6, 4]);
+  });
+  it("plans one scene for the whole video", () => {
+    const v = validate(bp(3), 1, 180);
+    expect(v.visual_scenes).toHaveLength(1);
+    expect(v.visual_scenes[0].duration_minutes).toBe(180);
+  });
+  it("lists no chapters under 3 scenes and drops the AI's timestamps", () => {
+    const d = withChapters("Rain on the roof.\n00:00 Intro\n01:00:00 Part 2\nSleep well.", [{ title: "A", seconds: 3600 }, { title: "B", seconds: 3600 }]);
+    expect(d).toBe("Rain on the roof.\nSleep well.");
+  });
+});

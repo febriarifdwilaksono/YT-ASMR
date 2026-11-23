@@ -1,5 +1,6 @@
 import { handle, json, wsOf } from "@/lib/server/http";
 import { freshConcept } from "@/lib/server/concept";
+import { sceneCount } from "@/lib/plans";
 export const dynamic = "force-dynamic";
 
 /**
@@ -11,5 +12,5 @@ export const POST = handle(async (req) => {
   const b = await req.json().catch(() => ({}));
   const niche = String(b.niche || "").slice(0, 120).trim();
   if (!niche) return json({ error: "niche required" }, 400);
-  return json(await freshConcept(ws, niche, b.scenes === 6 ? 6 : 4, b.channelId));
+  return json(await freshConcept(ws, niche, sceneCount(b.scenes), b.channelId));
 });
