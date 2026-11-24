@@ -1,4 +1,5 @@
 import fs from "fs";
+import crypto from "crypto";
 import { checkStop } from "./job-context";
 import { modelByKey, type KieModel } from "@/lib/kie-catalog";
 
@@ -157,3 +158,21 @@ export async function kieCredits(key: string): Promise<number | null> {
   try { const d = await call<number | { credits?: number }>(key, "GET", "/api/v1/chat/credit"); return typeof d === "number" ? d : d?.credits ?? null; }
   catch (e) { if (e instanceof KieError && (e.code === 401 || e.code === 402)) throw e; return null; } // key/credit problems must surface
 }
+
+const UPLOAD_BASE = () => process.env.KIE_UPLOAD_BASE || "https://kieai.redpandaai.co";
+/** Send a local image to kie.ai's file storage (free, deleted there after 24 h) and return the URL its models can read. */
+export async function uploadToKie(key: string, file: string): Promise<string> {
+  const form = new FormData();
+  form.append("file", new Blob([new Uint8Array(fs.readFileSync(file))], { type: "image/jpeg" }), "image.jpg");
+  form.append("uploadPath", "images/keyframes");
+  form.append("fileName", `${crypto.randomBytes(12).toString("hex")}.jpg`); // never the user's own file name
+  const r = await fetch(`${UPLOAD_BASE()}/api/file-stream-upload`, { method: "POST", headers: { Authorization: `Bearer ${key}` }, body: form, signal: AbortSignal.timeout(120e3) });
+  const d = await r.json().catch(() => ({}));
+  const url: unknown = d?.data?.downloadUrl ?? d?.data?.fileUrl;
+  if (!r.ok || d?.code !== 200 || typeof url !== "string" || !url.startsWith("https://")) throw new KieError(friendly(d?.code ?? r.status, `image upload failed: ${d?.msg || `HTTP ${r.status}`}`), d?.code ?? r.status);
+  return url;
+}
+
+/** Motion prompt for the user's own picture: the Director has not seen it, so its idea is only a hint. */
+export const ownImageMotion = (hint: string) =>
+  `Bring this picture gently to life. Only things already visible move, naturally and calmly (water, rain, leaves, flames, mist, steam, clouds, light). Keep the composition, objects and colors exactly; nothing new appears. Static locked camera, no pan, no zoom. Motion idea, only where it fits the picture: ${hint}`.slice(0, 1400);

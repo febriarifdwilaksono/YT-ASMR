@@ -169,7 +169,9 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
   const overall = Math.round(prog.reduce((a, b) => a + b, 0) / 5);
   const fallbackCost = ((dur >= 120 ? 0.42 : 0.28) * (res === "4K 24fps" ? 1 : 0.7) * ({ 1: 0.55, 2: 0.7, 4: 1, 6: 1.3 }[nSc] ?? 1) + (shorts ? 0.04 : 0));
   // sound layers: the AI Director writes up to 4 beds + 6 triggers, typically ~8 paid sound generations
-  const kieEst = kieCfg?.kieKey ? estimateVideoCost({ ...DEFAULT_SELECTION, ...(kieCfg.kieModels || {}) }, nSc, Number(sounds), kieCfg.kiePrices || {}, visual === "Budget", !aiVideo, visual === "Hybrid" ? 1 : nSc) : null;
+  const ownKinds = Array.from({ length: nSc }, (_, i) => manual.scenes[i]?.kind);
+  const own = { images: ownKinds.filter((k) => k === "image").length, videos: ownKinds.filter((k) => k === "video").length, videosInAi: ownKinds.slice(0, visual === "Hybrid" ? 1 : nSc).filter((k) => k === "video").length };
+  const kieEst = kieCfg?.kieKey ? estimateVideoCost({ ...DEFAULT_SELECTION, ...(kieCfg.kieModels || {}) }, nSc, Number(sounds), kieCfg.kiePrices || {}, visual === "Budget", !aiVideo, visual === "Hybrid" ? 1 : nSc, own) : null;
   // ETA from this machine's own finished jobs with the same length and resolution (median), else a rough first guess
   const durMin = dur, resKey = res === "1080p" ? "1080p" : "4k";
   const past = history.filter((h) => h.options?.durationMin === durMin && h.options?.resolution === resKey && h.timing?.[0]?.start && h.timing?.[4]?.end).map((h) => (h.timing![4].end! - h.timing![0].start!) / 60e3).sort((a, b) => a - b).slice(-7);
@@ -257,7 +259,7 @@ export default function Studio({ channel, channels, setActive, notify, preset }:
         )}
       </Card>
 
-      <ManualAssets value={manual} set={setManual} scenes={nSc} videoOnly={!aiVideo} totalMinutes={dur} />
+      <ManualAssets value={manual} set={setManual} scenes={nSc} animated={(i) => aiVideo && !!kieCfg?.kieKey && (visual === "AI Video" || (visual === "Hybrid" && i === 0))} videoOnly={!aiVideo} totalMinutes={dur} />
 
       {/* tracker */}
       <Card>

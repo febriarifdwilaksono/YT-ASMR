@@ -1,7 +1,8 @@
 import path from "path";
 import { modelByKey, RETIRED_MODELS, unitCostUsd, DEFAULT_SELECTION, type KieSelection, type Modality } from "@/lib/kie-catalog";
 import fs from "fs";
-import { runTask, runSuno, download, type TaskSlot } from "./kie";
+import { runTask, runSuno, download, uploadToKie, type TaskSlot } from "./kie";
+import { ffmpeg } from "./media";
 import type { JobCheckpoint } from "./db-types";
 import { metaImage } from "./meta";
 import { storageKind, keyFor, putFile, signedUrl } from "./storage";
@@ -18,6 +19,7 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
   const reuse = (file: string) => { log(`resume    ↻ reusing ${path.basename(file)} (no new API call)`); return file; };
   const pick = (m: Modality) => { const k = sel[m] ?? DEFAULT_SELECTION[m]; const x = modelByKey(RETIRED_MODELS[k] ?? k); if (!x) throw new Error(`Unknown kie model for ${m}`); return x; };
   const charge = (m: ReturnType<typeof pick>, seconds?: number) => { const c = unitCostUsd(m, prices[m.key], seconds); if (c != null) cost(c); };
+  const ownKeys = new Map<number, { file: string; url: string }>(); // uploaded again on every run: kie keeps files only 24 h
   return {
     describe: () => `${pick("image").name} + ${pick("video").name} + ${pick("sound").name} (kie.ai)`,
     async keyframe(prompt: string, i: number, dir: string) {
@@ -43,6 +45,16 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
       const [url] = await runTask(key, m, m.input({ prompt, aspect: "16:9" }), log, 20, sl, () => charge(m));
       const r = remember({ file: await download(url, cached), url });
       sl?.set(undefined);
+      return r;
+    },
+    /** The user's own picture as keyframe: no image model is called. Cropped to 16:9, at most 1920x1080 (kie allows 10 MB). */
+    async ownKeyframe(image: string, i: number, dir: string) {
+      const known = ownKeys.get(i);
+      if (known) return known;
+      const file = path.join(dir, `ownkey_${i}.jpg`);
+      await ffmpeg(["-i", image, "-frames:v", "1", "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuvj420p", "-q:v", "2", file]);
+      const r = { file, url: await uploadToKie(key, file) };
+      ownKeys.set(i, r);
       return r;
     },
     /** Thumbnail base picture with the dedicated thumbnail model (Settings → AI Models). */

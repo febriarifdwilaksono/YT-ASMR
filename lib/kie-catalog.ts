@@ -121,13 +121,14 @@ export const CLIPS_PER_SCENE = 2;
 
 /** Rough cost of one finished video: keyframes + clips + thumbnail + sound layers. */
 /** budget = cheapest image (Z-Image) + free local camera motion, so no video clips are bought. */
+/** own = scenes filled by your uploads (videosInAi = uploaded videos among the scenes that would get an AI clip). */
 /** videoScenes = how many scenes get a paid AI video clip (default: all; Hybrid = 1; Budget = 0). */
-export function estimateVideoCost(sel: KieSelection, scenes: number, soundLayers: number, overrides: Record<string, number> = {}, budget = false, noVisuals = false, videoScenes = scenes) {
+export function estimateVideoCost(sel: KieSelection, scenes: number, soundLayers: number, overrides: Record<string, number> = {}, budget = false, noVisuals = false, videoScenes = scenes, own: { images: number; videos: number; videosInAi: number } = { images: 0, videos: 0, videosInAi: 0 }) {
   const pick = (mod: Modality) => modelByKey(budget && mod === "image" ? "z-image" : sel[mod] ?? DEFAULT_SELECTION[mod])!;
   const img = pick("image"), vid = pick("video"), snd = pick("sound");
   const parts = {
-    keyframes: noVisuals ? 0 : unitCostUsd(img, overrides[img.key]) == null ? null : unitCostUsd(img, overrides[img.key])! * scenes, // thumbnail is a frame from the video, not a new image
-    clips: budget || noVisuals ? 0 : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5) == null ? null : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5)! * Math.min(scenes, videoScenes) * CLIPS_PER_SCENE,
+    keyframes: noVisuals ? 0 : unitCostUsd(img, overrides[img.key]) == null ? null : unitCostUsd(img, overrides[img.key])! * Math.max(0, scenes - own.images - own.videos), // your uploads need no AI image; thumbnail is a frame from the video, not a new image
+    clips: budget || noVisuals ? 0 : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5) == null ? null : unitCostUsd(vid, overrides[vid.key], vid.clipSeconds ?? 5)! * Math.max(0, Math.min(scenes, videoScenes) - own.videosInAi) * CLIPS_PER_SCENE,
     sound: unitCostUsd(snd, overrides[snd.key]) == null ? null : unitCostUsd(snd, overrides[snd.key])! * soundLayers,
   };
   const known = Object.values(parts).filter((x): x is number => x != null);

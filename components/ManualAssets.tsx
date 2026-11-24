@@ -1,8 +1,8 @@
 "use client";
 import { useRef, useState } from "react";
-import { Upload as UploadIcon, X, Film, Image as ImageIcon, Music, Sparkles, Loader2 } from "lucide-react";
+import { Upload as UploadIcon, X, Film, Music, Sparkles, Loader2 } from "lucide-react";
 import { Card, CardHead, Toggle } from "./ui";
-import { uploadFile, type Upload } from "@/lib/api";
+import { uploadFile, uploadUrl, type Upload } from "@/lib/api";
 
 export type Layer = Upload & { db: number };
 export type ManualState = { scenes: Record<number, Upload>; beds: Layer[]; triggers: Layer[]; aiBeds: boolean; aiTriggers: boolean };
@@ -82,8 +82,9 @@ function LayerList({ title, hint, desc, items, set, def, ai, setAi }: { title: s
 }
 
 /** Manual mode: per scene pick AI or your own video/image; add your own ambience beds and triggers. Anything left empty stays automatic. */
+/** animated(i) = an uploaded image in scene i is turned into AI video (otherwise it gets free camera motion). */
 /** videoOnly = AI video is off: the panel stays open and every scene needs an uploaded video. */
-export default function ManualAssets({ value, set, scenes, videoOnly = false, totalMinutes = 120 }: { value: ManualState; set: (m: ManualState | ((prev: ManualState) => ManualState)) => void; scenes: number; videoOnly?: boolean; totalMinutes?: number }) {
+export default function ManualAssets({ value, set, scenes, videoOnly = false, totalMinutes = 120, animated = () => false }: { value: ManualState; set: (m: ManualState | ((prev: ManualState) => ManualState)) => void; scenes: number; videoOnly?: boolean; totalMinutes?: number; animated?: (scene: number) => boolean }) {
   const sceneSec = (totalMinutes * 60) / scenes;
   const vids = Array.from({ length: scenes }, (_, k) => value.scenes[k]).filter((x) => x?.kind === "video") as Upload[];
   const loopInfo = (u: Upload) => (u.duration ? `${u.duration.toFixed(1)}s → seamless loop ×${Math.round(sceneSec / Math.max(u.duration - Math.min(1, u.duration / 4), 0.5)).toLocaleString()} (${Math.round(sceneSec / 60)} min)` : "");
@@ -109,7 +110,7 @@ export default function ManualAssets({ value, set, scenes, videoOnly = false, to
           <div>
             <p className="text-xs font-medium text-white/85">Scenes (visuals)</p>
             {videoOnly && <p className="mt-1 text-[11px] leading-relaxed text-amber-200/80">Looping: a 5-10 s clip is enough. Its end is crossfaded into its start so it repeats for the whole {totalMinutes} min without a visible jump. With one video, every scene uses it; upload more to give scenes their own look.</p>}
-            <p className="mb-2 mt-1 text-[11px] leading-relaxed text-white/45">The video is split into {scenes} chapters of equal length. For each chapter, upload a <b className="text-white/70">video</b> (mp4, mov, webm, mkv; it is looped seamlessly for the whole chapter, so a short 5–30s loop is enough) or an <b className="text-white/70">image</b> (png, jpg, webp; shown as a still shot). The badge shows <span className="text-indigo-300">AI</span> or <span className="text-emerald-300">Your video/image</span>.</p>
+            <p className="mb-2 mt-1 text-[11px] leading-relaxed text-white/45">The video is split into {scenes} chapters of equal length. For each chapter, upload a <b className="text-white/70">video</b> (mp4, mov, webm, mkv; it is looped seamlessly for the whole chapter, so a short 5–30s loop is enough) or an <b className="text-white/70">image</b> (png, jpg, webp). An image replaces the AI image: no image API is used. In AI Video mode it is sent to kie.ai and animated into an AI video (paid clips); in Budget mode, and in Hybrid from scene 2, it gets free camera motion instead. Best: 16:9, at least 1280×720 (other shapes are cropped to 16:9). The badge shows <span className="text-indigo-300">AI</span> or <span className="text-emerald-300">Your video/image</span>.</p>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: scenes }, (_, i) => {
                 const u0 = value.scenes[i];
@@ -118,11 +119,11 @@ export default function ManualAssets({ value, set, scenes, videoOnly = false, to
                   <div key={i} className="rounded-xl border border-white/10 bg-white/[.02] p-3">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="font-mono text-[10px] text-white/40">SCENE {i + 1}</span>
-                      {u ? <span className="text-[10px] text-emerald-300">Your {u.kind}</span> : videoOnly ? (vids.length ? <span className="text-[10px] text-white/45">Reuses your video</span> : <span className="text-[10px] text-amber-300">Video required</span>) : <span className="flex items-center gap-1 text-[10px] text-indigo-300"><Sparkles className="h-3 w-3" />AI</span>}
+                      {u ? <span className="text-[10px] text-emerald-300">Your {u.kind}{u.kind === "image" ? (animated(i) ? " → AI video" : " → camera motion") : ""}</span> : videoOnly ? (vids.length ? <span className="text-[10px] text-white/45">Reuses your video</span> : <span className="text-[10px] text-amber-300">Video required</span>) : <span className="flex items-center gap-1 text-[10px] text-indigo-300"><Sparkles className="h-3 w-3" />AI</span>}
                     </div>
                     {u ? (
                       <div className="flex items-center gap-2 rounded-lg bg-white/[.03] px-2 py-1.5 text-xs">
-                        {u.kind === "video" ? <Film className="h-3.5 w-3.5 shrink-0 text-emerald-300" /> : <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-300" />}
+                        {u.kind === "video" ? <Film className="h-3.5 w-3.5 shrink-0 text-emerald-300" /> : <img src={uploadUrl(u.id)} alt="" className="h-9 w-16 shrink-0 rounded object-cover" />}
                         <span className="min-w-0 flex-1 truncate text-white/80" title={u.name}>{u.name}</span>
                         <span className="text-[10px] text-white/35" title="Clip length → how many times it repeats to fill this scene">{u.kind === "video" && u.duration ? loopInfo(u) : fmt(u.size)}</span>
                         <button type="button" title="Use AI instead" onClick={() => set((v) => { const s = { ...v.scenes }; delete s[i]; return { ...v, scenes: s }; })} className="text-white/40 hover:text-rose-300"><X className="h-3.5 w-3.5" /></button>

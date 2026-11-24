@@ -57,3 +57,12 @@ describe("first-last-frame video", () => {
     expect(modelByKey("hailuo-02-768")!.input({ prompt: "rain", imageUrl: "u" }).resolution).toBe("768P");
   });
 });
+
+describe("own uploads in the estimate", () => {
+  const e = (own?: { images: number; videos: number; videosInAi: number }) => estimateVideoCost({ image: "z-image", video: "seedance-2-mini" }, 4, 0, {}, false, false, 4, own).parts;
+  it("an uploaded image saves the AI image only; an uploaded video saves image and clips", () => {
+    expect(e({ images: 1, videos: 0, videosInAi: 0 }).keyframes!).toBeCloseTo(e().keyframes! * 0.75);
+    expect(e({ images: 1, videos: 0, videosInAi: 0 }).clips!).toBeCloseTo(e().clips!);
+    expect(e({ images: 0, videos: 1, videosInAi: 1 }).clips!).toBeCloseTo(e().clips! * 0.75);
+  });
+});

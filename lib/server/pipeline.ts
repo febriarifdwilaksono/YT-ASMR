@@ -10,7 +10,7 @@ import { kieMedia } from "./media-kie";
 import { findNiche } from "@/lib/niches";
 import { render } from "./render";
 import { upload, nextPrimeTime, accessToken } from "./youtube";
-import { kieCredits } from "./kie";
+import { kieCredits, ownImageMotion } from "./kie";
 import { CREDITS_PER_USD } from "@/lib/kie-catalog";
 import { notify } from "./notify";
 import { billingEnabled, effectivePlan } from "./billing";
@@ -196,7 +196,15 @@ async function execute(job: Job) {
       checkStop();
       const clipFile = path.join(dir, `clip_${i}.mp4`);
       const up = man.scenes?.[i] ?? (job.options.visual === "upload" && vids.length ? vids[i % vids.length] : undefined);
-      if (up && kindOf(up) === "video") { clips.push(mine(up)); log(`manual    ✓ scene ${i + 1}: your video${man.scenes?.[i] ? "" : " (reused)"}`); }
+      // your own image + AI video: the image API is skipped, the image-to-video model animates your picture
+      const ownImage = !!(kie && up && kindOf(up) === "image" && !stillScene(i) && job.options.visual !== "upload");
+      const motion = ownImage ? ownImageMotion(sc.video_motion_prompt) : sc.video_motion_prompt;
+      const keyOf = () => (ownImage ? kie!.ownKeyframe(mine(up!), i, dir) : kie!.keyframe(sc.image_prompt_flux, i, dir));
+      if (ownImage) {
+        if (have(clipFile)) clips.push(reuse(`clip_${i}.mp4`, clipFile));
+        else { log(`manual    ✓ scene ${i + 1}: your image is the keyframe (no image API)`); clips.push(await kie!.clip(motion, (await keyOf()).url, i, dir)); }
+      }
+      else if (up && kindOf(up) === "video") { clips.push(mine(up)); log(`manual    ✓ scene ${i + 1}: your video${man.scenes?.[i] ? "" : " (reused)"}`); }
       else if (up) {
         // still image → seamless slow camera-motion loop; the renderer loops it to scene length
         if (!have(clipFile)) await stillToLoop(mine(up), clipFile, CW, CH, job.options.encoder);
@@ -219,12 +227,12 @@ async function execute(job: Job) {
         job.cost += s.falKey ? 0.06 + 0.45 : 0;
       }
       // Klip B: a second take from the same keyframe, alternated with Klip A so the loop is harder to notice
-      if (kie && !up && !stillScene(i) && job.options.visual !== "upload" && !have(path.join(dir, `block_${i}.mp4`))) {
+      if (kie && (!up || ownImage) && !stillScene(i) && job.options.visual !== "upload" && !have(path.join(dir, `block_${i}.mp4`))) {
         checkStop();
         try {
           const bFile = path.join(dir, `clip_${i}b.mp4`);
-          const key = have(bFile) ? null : await kie.keyframe(sc.image_prompt_flux, i, dir);
-          takesB.set(i, key ? await kie.clip(`${sc.video_motion_prompt} Alternate take: the same scene and natural motions with different timing and rhythm, a slight gentle swell halfway, then calm again.`, key.url, i, dir, "b") : reuse(`clip_${i}b.mp4`, bFile));
+          const key = have(bFile) ? null : await keyOf();
+          takesB.set(i, key ? await kie.clip(`${motion} Alternate take: the same scene and natural motions with different timing and rhythm, a slight gentle swell halfway, then calm again.`, key.url, i, dir, "b") : reuse(`clip_${i}b.mp4`, bFile));
         } catch (e) {
           if ((e as { kind?: string }).kind !== "failed") throw e; // no credits, network, stop: Resume continues here
           log(`visuals   ⚠ scene ${i + 1}: Klip B failed on kie.ai (not charged), using Klip A only`);
