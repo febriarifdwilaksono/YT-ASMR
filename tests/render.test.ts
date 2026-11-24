@@ -21,13 +21,13 @@ describe("render (loop pieces joined by stream copy)", () => {
     const logs: string[] = [];
     const r = await render({
       dir, outDir: out, jobId: "job_test",
-      scenes: [{ clip, seconds: 20 }, { clip: clip2, seconds: 7 }],
+      scenes: [{ clip, seconds: 57 }, { clip: clip2, seconds: 7 }], // 64 s = a whole number of AAC frames
       beds: [{ file: bed, db: -6 }], triggers: [{ file: trig, db: -12, min: 3, max: 5, pan: true }],
       width: 640, height: 360, fps: 24, shorts: true, shortsSeconds: 5, encoder: "cpu",
     }, (m) => logs.push(m), () => {});
-    expect(r.total).toBe(27);
-    expect(frames(r.final)).toBe(27 * 24);
-    expect(await probeDuration(r.final)).toBeCloseTo(27, 0);
+    expect(r.total).toBe(64);
+    expect(frames(r.final)).toBe(64 * 24);
+    expect(await probeDuration(r.final)).toBeCloseTo(64, 0);
     expect(decodeErrors(r.final)).toBe("");
     expect(fs.existsSync(r.thumb)).toBe(true);
     expect(await probeDuration(r.shorts[0])).toBeCloseTo(5, 0);

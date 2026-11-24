@@ -216,6 +216,12 @@ export async function makeWhisper(text: string, dir: string, key: string | undef
   return out;
 }
 
+/** Height of a video in pixels (0 if unknown). */
+export async function probeHeight(file: string) {
+  try { const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", file]); return parseInt(stdout) || 0; }
+  catch { return 0; }
+}
+
 /** ffmpeg 7+ reads a filter graph from a file with "-/filter_complex FILE"; older versions use "-filter_complex_script FILE"
  *  (deprecated in 7, removed later). Detected once from `ffmpeg -version`. */
 let ffmpegMajor: number | null = null;
