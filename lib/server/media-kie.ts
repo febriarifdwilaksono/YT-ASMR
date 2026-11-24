@@ -56,12 +56,13 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
       await download(url, out); sl?.set(undefined);
       return out;
     },
-    async clip(motion: string, keyUrl: string, i: number, dir: string) {
-      const out = path.join(dir, `clip_${i}.mp4`);
+    /** `variant` "b" = Klip B: a second take of the same scene from the same keyframe. */
+    async clip(motion: string, keyUrl: string, i: number, dir: string, variant: "" | "b" = "") {
+      const out = path.join(dir, `clip_${i}${variant}.mp4`);
       if (have(out)) return reuse(out);
       const run = async (m: ReturnType<typeof pick>) => {
         // the slot carries the model key: a task of another model is never polled as if it were this one
-        const sl = slot(`clip_${i}_${m.key}`);
+        const sl = slot(`clip_${i}${variant}_${m.key}`);
         const [url] = await runTask(key, m, m.input({ prompt: motion, imageUrl: keyUrl, seconds: m.clipSeconds ?? 5 }), log, 30, sl, () => charge(m, m.clipSeconds ?? 5));
         await download(url, out); sl?.set(undefined);
         return out;

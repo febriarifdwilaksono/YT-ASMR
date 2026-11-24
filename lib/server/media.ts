@@ -157,9 +157,46 @@ export async function seamlessLoop(input: string, out: string) {
   if (L < 2) { await atomicOut(out, (tmp) => ffmpeg(["-i", input, "-an", "-vf", "fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp])); return { out, seconds: L }; }
   const F = Math.min(1, L / 4);
   await atomicOut(out, (tmp) => ffmpeg(["-i", input, "-an", "-filter_complex",
-    `[0:v]fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p,split=2[a][b];[a]trim=start=${F},setpts=PTS-STARTPTS[main];[b]trim=start=0:end=${F},setpts=PTS-STARTPTS[head];[main][head]xfade=transition=fade:duration=${F}:offset=${(L - 2 * F).toFixed(3)}[v]`,
+    `[0:v]fps=24,scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p,split=2[a][b];[a]trim=start=${F},setpts=PTS-STARTPTS[main];[b]trim=start=0:end=${F},setpts=PTS-STARTPTS[head];[main][head]xfade=transition=fade:duration=${(F - 2 / 24).toFixed(3)}:offset=${(L - 2 * F).toFixed(3)}[v]`,
     "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp]));
   return { out, seconds: L - F };
+}
+
+/** Order of takes in a master block: A B B A B A A B … (Thue-Morse): balanced, never the same take 3× in a row. */
+export function takeOrder(n: number, takes: number) {
+  return Array.from({ length: n }, (_, i) => { let x = i, ones = 0; while (x) { ones += x & 1; x >>= 1; } return ones % takes; });
+}
+
+/**
+ * Master block: several takes of one scene (Klip A, Klip B) alternated into a loop of about `target` seconds, every
+ * join crossfaded, and the end crossfaded into the start, so repeating the block shows no jump. All takes start and
+ * end on the same keyframe, so the crossfades are nearly invisible. Other takes are fitted to the first one's size.
+ */
+export async function masterBlock(takes: string[], out: string, target = 60) {
+  const [first] = takes;
+  const lens = await Promise.all(takes.map(probeVideoDuration));
+  const { w, h } = await probeSize(first);
+  if (!w || lens.some((l) => l < 2)) return seamlessLoop(first, out);
+  const F = Math.min(1, ...lens.map((l) => l / 4));
+  const mean = lens.reduce((a, b) => a + b, 0) / lens.length;
+  const order = takeOrder(Math.max(takes.length, 2 * Math.round(target / (mean - F) / 2)), takes.length);
+  // whole frames: offsets computed from rounded lengths stay exact over the whole chain
+  const fps = 24, frames = lens.map((l) => Math.floor(l * fps)), fF = Math.round(F * fps);
+  const uses = (k: number) => order.filter((x) => x === k).length + (k === order[0] ? 1 : 0);
+  const graph = takes.map((_, k) => `[${k}:v]fps=${fps},scale=${w}:${h}:force_original_aspect_ratio=increase:flags=lanczos,crop=${w}:${h},setsar=1,format=yuv420p,trim=end_frame=${frames[k]},setpts=PTS-STARTPTS,split=${uses(k)}${Array.from({ length: uses(k) }, (_, u) => `[s${k}_${u}]`).join("")}`);
+  const used = takes.map(() => 0);
+  const take = (k: number) => `[s${k}_${used[k]++}]`;
+  graph.push(`${take(order[0])}trim=start_frame=${fF},setpts=PTS-STARTPTS,fps=${fps}[x0]`);
+  let len = frames[order[0]] - fF;
+  order.slice(1).forEach((k, j) => {
+    graph.push(`[x${j}]${take(k)}xfade=transition=fade:duration=${fF / fps}:offset=${((len - fF) / fps).toFixed(4)}[x${j + 1}]`);
+    len += frames[k] - fF;
+  });
+  graph.push(`${take(order[0])}trim=end_frame=${fF},setpts=PTS-STARTPTS,fps=${fps}[head]`);
+  // the closing fade is complete 2 frames before the end, so the last frame flows into the first one
+  graph.push(`[x${order.length - 1}][head]xfade=transition=fade:duration=${((fF - 2) / fps).toFixed(4)}:offset=${((len - fF) / fps).toFixed(4)}[v]`);
+  await atomicOut(out, (tmp) => ffmpeg([...takes.flatMap((t) => ["-i", t]), "-an", "-filter_complex", graph.join(";"), "-map", "[v]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", tmp]));
+  return { out, seconds: len / fps, order: order.map((k) => "AB"[k]).join("") };
 }
 
 /**
@@ -216,11 +253,16 @@ export async function makeWhisper(text: string, dir: string, key: string | undef
   return out;
 }
 
-/** Height of a video in pixels (0 if unknown). */
-export async function probeHeight(file: string) {
-  try { const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", file]); return parseInt(stdout) || 0; }
-  catch { return 0; }
+/** Size of a video in pixels (0 if unknown). */
+export async function probeSize(file: string) {
+  try {
+    const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", file]);
+    const [w, h] = stdout.trim().split(",").map((x) => Math.floor((parseInt(x) || 0) / 2) * 2);
+    return { w: w || 0, h: h || 0 };
+  } catch { return { w: 0, h: 0 }; }
 }
+/** Height of a video in pixels (0 if unknown). */
+export const probeHeight = async (file: string) => (await probeSize(file)).h;
 
 /** ffmpeg 7+ reads a filter graph from a file with "-/filter_complex FILE"; older versions use "-filter_complex_script FILE"
  *  (deprecated in 7, removed later). Detected once from `ffmpeg -version`. */
