@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Check, Image as ImageIcon, Film, AudioLines, Music, Info } from "lucide-react";
 import { Card, CardHead, Badge } from "./ui";
 import { api, post } from "@/lib/api";
-import { KIE_MODELS, CREDITS_PER_USD, DEFAULT_SELECTION, tierPicks, unitCostUsd, estimateVideoCost, type KieSelection, type Modality } from "@/lib/kie-catalog";
+import { KIE_MODELS, modelByKey, CREDITS_PER_USD, DEFAULT_SELECTION, tierPicks, unitCostUsd, estimateVideoCost, type KieSelection, type Modality } from "@/lib/kie-catalog";
 
 type S = { kieKey?: string; anthropicKey?: string; metaKey?: string; textPrimary?: "claude" | "meta"; kieModels?: KieSelection; kiePrices?: Record<string, number>; claudeTasks?: Record<string, { model: string; effort: string }> };
 const CLAUDE = [
@@ -37,6 +37,7 @@ export default function AiModels({ canEdit }: { canEdit: boolean }) {
   useEffect(() => { api<S>("/api/settings").then(setS).catch(() => setS({})); }, []);
   if (!s) return null;
   const sel = { ...DEFAULT_SELECTION, ...(s.kieModels || {}) };
+  sel.video = modelByKey(sel.video)?.key ?? DEFAULT_SELECTION.video; // a removed model shows as its replacement
   const prices = s.kiePrices || {};
   const choose = async (slot: keyof KieSelection, key: string) => { setS({ ...s, kieModels: { ...sel, [slot]: key } }); setS(await post<S>("/api/settings", { kieModels: { [slot]: key } }, "PUT")); };
   const setPrice = async (key: string, v: string) => setS(await post<S>("/api/settings", { kiePrices: { [key]: v === "" ? null : Number(v) } }, "PUT"));

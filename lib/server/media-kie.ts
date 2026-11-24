@@ -69,8 +69,8 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
       const m = pick("video");
       try { return await run(m); }
       catch (e) {
-        // kie failed the task itself (not charged): try the other cheap model once instead of failing the video
-        const alt = modelByKey(m.key === "hailuo-02-512" ? "hailuo-2-3-std" : "hailuo-02-512")!;
+        // kie failed the task itself (not charged): try the other cheap first-last-frame model once instead of failing the video
+        const alt = modelByKey(m.key === "hailuo-02-768" ? "seedance-2-mini" : "hailuo-02-768")!;
         if ((e as { kind?: string }).kind !== "failed") throw e;
         log(`kie       ⚠ ${m.name} failed on kie.ai, trying ${alt.name} for this scene`);
         return run(alt);

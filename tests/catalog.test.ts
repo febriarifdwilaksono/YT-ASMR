@@ -43,13 +43,17 @@ it2("budget visuals buy no clips and use the cheapest image", () => {
   expect2(b.parts.keyframes!).toBeLessThan(0.02);
 });
 
-describe("image-to-video models that kie.ai rejects", () => {
-  it("Hailuo 02 is sent without an end frame (kie fails same first+last frame)", () => {
-    const input = modelByKey("hailuo-02-512")!.input({ prompt: "rain", imageUrl: "https://x/y.png" });
-    expect(input).not.toHaveProperty("end_image_url");
-    expect(input.image_url).toBe("https://x/y.png");
+describe("first-last-frame video", () => {
+  it("every video model sends the keyframe as first and last frame", () => {
+    for (const m of KIE_MODELS.filter((x) => x.modality === "video")) {
+      const n = JSON.stringify(m.input({ prompt: "rain", imageUrl: "https://x/y.png" })).split("https://x/y.png").length - 1;
+      expect(n, m.key).toBe(2);
+    }
   });
-  it("a saved Seedance V1 Lite selection resolves to Hailuo 02", () => {
-    expect(modelByKey("seedance-lite-720")?.key).toBe("hailuo-02-512");
+  it("saved selections of removed models resolve to Hailuo 02 768P", () => {
+    for (const k of ["seedance-lite-720", "hailuo-02-512", "hailuo-2-3-std", "hailuo-2-3", "wan-2-6"]) expect(modelByKey(k)?.key).toBe("hailuo-02-768");
+  });
+  it("Hailuo 02 asks for 768P (512P fails with a last frame)", () => {
+    expect(modelByKey("hailuo-02-768")!.input({ prompt: "rain", imageUrl: "u" }).resolution).toBe("768P");
   });
 });

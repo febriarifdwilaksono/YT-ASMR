@@ -53,30 +53,23 @@ export const KIE_MODELS: KieModel[] = [
     input: (o) => ({ prompt: o.prompt, aspect_ratio: ar(o.aspect), resolution: "4K" }) },
 
   /* ---------------- image → video (seamless scene loops) ---------------- */
-  { key: "hailuo-2-3-std", id: "hailuo/2-3-image-to-video-standard", name: "Hailuo 2.3 Standard (cheapest AI video)", modality: "video", tier: "budget", priceCredits: 30, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true, recommended: true,
-    why: "Cheapest AI image-to-video on kie: 30 credits (~$0.15) per 6s 768P clip. Natural micro-motion, plenty for calm ASMR loops.",
-    input: (o) => ({ prompt: o.prompt.slice(0, 5000), image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
-  // No end_image_url: kie fails every Hailuo 02 task that gets the same picture as first and last frame
-  // ("Internal Error", Nov 2026). The render's crossfade makes the clip loop instead.
-  { key: "hailuo-02-512", id: "hailuo/02-image-to-video-standard", name: "Hailuo 02 Standard 512P (lowest cost)", modality: "video", tier: "budget", priceCredits: 12, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
-    why: "12 credits (~$0.06) per 6s 512P clip: 60% cheaper than Hailuo 2.3. Upscaled to 1080p/4K it is softer, which suits dark, calm sleep scenes.",
-    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, duration: "6", resolution: "512P" }) },
-  { key: "hailuo-2-3", id: "hailuo/2-3-image-to-video-pro", name: "Hailuo 2.3 Pro", modality: "video", tier: "budget", priceCredits: 45, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true,
-    why: "45 credits (~$0.225) per 6s 768P clip (kie pricing page). Slightly richer motion than Standard.",
-    // duration ("6"|"10") and resolution ("768P"|"1080P") are required by kie; 10s is not allowed at 1080P
-    input: (o) => ({ prompt: o.prompt.slice(0, 5000), image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
-  { key: "kling-2-5-turbo", id: "kling-2.5-turbo/image-to-video", name: "Kling 2.5 Turbo", modality: "video", tier: "balanced", priceCredits: 63, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: false,
+  // Every model here takes a first AND last frame; both are the keyframe, so each clip ends where it starts.
+  // Hailuo 02 accepts a last frame only at 768P: at 512P kie fails the task ("Internal Error", tested 2026-11-24).
+  { key: "hailuo-02-768", id: "hailuo/02-image-to-video-standard", name: "Hailuo 02 Standard 768P (first-last frame)", modality: "video", tier: "budget", priceCredits: 30, unit: "clip", clipSeconds: 6, priceSource: "kie", idVerified: true, recommended: true,
+    why: "30 credits (~$0.15) per 6s 768P clip. Returned to the first frame almost exactly in our test: the cleanest loop.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 1500), image_url: o.imageUrl, end_image_url: o.imageUrl, duration: "6", resolution: "768P" }) },
+  { key: "seedance-2-mini", id: "bytedance/seedance-2-mini", name: "Seedance 2.0 Mini 480p (first-last frame, cheapest)", modality: "video", tier: "budget", priceCredits: 19, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: true,
+    why: "19 credits (~$0.095) per 5s 480p clip, more motion. Follows the last frame only loosely in our test, so the loop relies on the crossfade.",
+    input: (o) => ({ prompt: o.prompt.slice(0, 2500), first_frame_url: o.imageUrl, last_frame_url: o.imageUrl, resolution: "480p", aspect_ratio: "16:9", duration: 5, generate_audio: false }) },
+  { key: "kling-2-5-turbo", id: "kling/v2-5-turbo-image-to-video-pro", name: "Kling 2.5 Turbo (first-last frame)", modality: "video", tier: "balanced", priceCredits: 63, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: true, recommended: true,
     why: "~$0.315 per clip. Fast and stable camera, a solid all-rounder.",
-    input: (o) => ({ prompt: o.prompt, image_url: o.imageUrl, duration: "5" }) },
-  { key: "wan-2-6", id: "wan/2-6-image-to-video", name: "Wan 2.6", modality: "video", tier: "balanced", priceCredits: 70, unit: "clip", clipSeconds: 5, priceSource: "kie", idVerified: true, recommended: true,
-    why: "~$0.35 per clip. Very steady static-camera motion, ideal for loopable ambience (rain, fire, water).",
-    input: (o) => ({ prompt: o.prompt, image_urls: [o.imageUrl], duration: "5", resolution: "1080p" }) },
-  { key: "kling-3-0", id: "kling-3.0/video", name: "Kling 3.0 Pro", modality: "video", tier: "premium", priceCredits: 136, unit: "clip", clipSeconds: 5, priceSource: "estimate", idVerified: true, recommended: true,
-    why: "~$0.68 per 5s clip with native audio (third-party figure). Best detail/physics for macro & tactile niches.",
-    input: (o) => ({ prompt: o.prompt, image_urls: [o.imageUrl], duration: "5", mode: "pro" }) },
-  { key: "seedance-2-5-1080", id: "bytedance/seedance-2-5", name: "Seedance 2.5 (1080p)", modality: "video", tier: "premium", priceCredits: 158, unit: "second", priceSource: "kie", idVerified: true,
+    input: (o) => ({ prompt: o.prompt.slice(0, 2500), image_url: o.imageUrl, tail_image_url: o.imageUrl, duration: "5" }) },
+  { key: "kling-3-0", id: "kling-3.0/video", name: "Kling 3.0 Pro (first-last frame)", modality: "video", tier: "premium", priceCredits: 136, unit: "clip", clipSeconds: 5, priceSource: "estimate", idVerified: true, recommended: true,
+    why: "~$0.68 per 5s clip (third-party figure). Best detail/physics for macro & tactile niches.",
+    input: (o) => ({ prompt: o.prompt, image_urls: [o.imageUrl, o.imageUrl], duration: "5", mode: "pro", sound: false, multi_shots: false }) },
+  { key: "seedance-2-5-1080", id: "bytedance/seedance-2-5", name: "Seedance 2.5 1080p (first-last frame)", modality: "video", tier: "premium", priceCredits: 158, unit: "second", priceSource: "kie", idVerified: true,
     why: "~$0.79 per second at 1080p (480p: ~$0.14/s). Highest fidelity, but expensive per clip.",
-    input: (o) => ({ prompt: o.prompt, image_urls: [o.imageUrl], resolution: "1080p", duration: String(o.seconds ?? 5) }) },
+    input: (o) => ({ prompt: o.prompt, first_frame_url: o.imageUrl, last_frame_url: o.imageUrl, resolution: "1080p", aspect_ratio: "16:9", duration: o.seconds ?? 5, generate_audio: false }) },
 
   /* ---------------- sound (ambient beds + triggers) ---------------- */
   { key: "suno-sounds", id: "ai-music-api/sounds", name: "Suno Sounds (loop)", modality: "sound", tier: "balanced", priceCredits: 2.5, unit: "request", priceSource: "kie", idVerified: true, recommended: true,
@@ -98,7 +91,9 @@ export const KIE_MODELS: KieModel[] = [
 
 export const TIERS: Tier[] = ["budget", "balanced", "premium"];
 /** Models kie.ai withdrew or that stopped working there, mapped to their replacement so saved settings keep working. */
-export const RETIRED_MODELS: Record<string, string> = { "eleven-sfx-v2": "suno-sounds", "suno-v5": "suno-v6", "seedance-lite-720": "hailuo-02-512" };
+export const RETIRED_MODELS: Record<string, string> = { "eleven-sfx-v2": "suno-sounds", "suno-v5": "suno-v6", 
+  // these cannot make first-last-frame clips
+  "seedance-lite-720": "hailuo-02-768", "hailuo-02-512": "hailuo-02-768", "hailuo-2-3-std": "hailuo-02-768", "hailuo-2-3": "hailuo-02-768", "wan-2-6": "hailuo-02-768" };
 export const modelByKey = (k?: string) => KIE_MODELS.find((m) => m.key === k) ?? (k && RETIRED_MODELS[k] ? KIE_MODELS.find((m) => m.key === RETIRED_MODELS[k]) : undefined);
 
 /** USD for one use (one image, one clip of `seconds`, one request/song). null if price unknown. */
@@ -119,7 +114,7 @@ export function tierPicks(modality: Modality, overrides: Record<string, number> 
 
 /** thumb = image model for the YouTube thumbnail (any image model; quality matters more than price here). */
 export interface KieSelection { image?: string; video?: string; sound?: string; music?: string; thumb?: string }
-export const DEFAULT_SELECTION: Required<KieSelection> = { image: "seedream-5-5", video: "hailuo-2-3-std", sound: "suno-sounds", music: "suno-v6", thumb: "seedream-5-5" };
+export const DEFAULT_SELECTION: Required<KieSelection> = { image: "seedream-5-5", video: "hailuo-02-768", sound: "suno-sounds", music: "suno-v6", thumb: "seedream-5-5" };
 
 /** Rough cost of one finished video: keyframes + clips + thumbnail + sound layers. */
 /** budget = cheapest image (Z-Image) + free local camera motion, so no video clips are bought. */
