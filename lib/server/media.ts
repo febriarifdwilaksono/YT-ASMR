@@ -218,7 +218,7 @@ export async function makeWhisper(text: string, dir: string, key: string | undef
 
 /** Height of a video in pixels (0 if unknown). */
 export async function probeHeight(file: string) {
-  try { const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", file]); return parseInt(stdout) || 0; }
+  try { const { stdout } = await promisify(execFile)("ffprobe", ["-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "v:0", "-show_entries", "stream=height", "-of", "csv=p=0", file]); return parseInt(stdout) || 0; }
   catch { return 0; }
 }
 
