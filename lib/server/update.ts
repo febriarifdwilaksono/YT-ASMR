@@ -3,12 +3,12 @@ import path from "path";
 import { execFile, spawn } from "child_process";
 import { promisify } from "util";
 import type { NextRequest } from "next/server";
-import { currentUser, HttpError } from "./auth";
+import { currentUser, HttpError, installOwnerId } from "./auth";
 import { db } from "./db";
 
 /**
  * One-click update from GitHub, for a personal install (git clone, http://localhost, local JSON database). It runs new
- * code on this computer, so only the install's first owner (SEED_EMAIL) may use it: workspace Owner is not enough,
+ * code on this computer, so only the install's first account (by id) may use it: workspace Owner is not enough,
  * because anyone signed in can create a workspace and own it.
  */
 const ROOT = process.cwd();
@@ -27,8 +27,7 @@ export interface UpdateStatus {
 export async function requireInstallOwner(req: NextRequest) {
   const u = await currentUser(req);
   if (!u) throw new HttpError(401, "Not signed in");
-  const owner = process.env.SEED_EMAIL?.trim().toLowerCase();
-  if (!owner || u.email.toLowerCase() !== owner) throw new HttpError(403, "Only the owner of this AuraFlow install can update it.");
+  if (u.id !== installOwnerId()) throw new HttpError(403, "Only the owner of this AuraFlow install can update it.");
 }
 
 function runState(): UpdateStatus["run"] {

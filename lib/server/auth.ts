@@ -69,12 +69,34 @@ export async function requireWs(req: NextRequest, min: Role = "Viewer") {
 }
 
 /** First run: create an owner account so the app is reachable. Change this password (SEED_EMAIL / SEED_PASSWORD)! */
+const OWNER_FILE = path.join(process.cwd(), "data", ".install_owner");
+function rememberInstallOwner(id: string) { fs.mkdirSync(path.dirname(OWNER_FILE), { recursive: true }); fs.writeFileSync(OWNER_FILE, id, { mode: 0o600 }); }
+
+/**
+ * Account id of the person who owns this install. Tied to an id, never to an email, which could be registered again.
+ * Installs made before the id was stored: the very first account, if it still is the only candidate (it carries SEED_EMAIL).
+ */
+export function pickInstallOwner(users: { id: string; email: string; createdAt: number }[], seedEmail: string | undefined) {
+  const first = [...users].sort((a, b) => a.createdAt - b.createdAt)[0];
+  const norm = (e?: string) => (e || "").trim().toLowerCase();
+  return first && norm(seedEmail) && norm(first.email) === norm(seedEmail) ? first.id : null;
+}
+export function installOwnerId(): string | null {
+  try { return fs.readFileSync(OWNER_FILE, "utf8").trim() || null; } catch { /* not stored yet */ }
+  try {
+    const id = pickInstallOwner(JSON.parse(fs.readFileSync(path.join(process.cwd(), "data", "db.json"), "utf8")).users || [], process.env.SEED_EMAIL);
+    if (id) rememberInstallOwner(id);
+    return id;
+  } catch { return null; }
+}
+
 let seeding: Promise<void> | null = null;
 export function ensureSeed() {
   return (seeding ||= (async () => {
     if (await db.userCount()) return;
-    const email = process.env.SEED_EMAIL || "demo@auraflow.local";
+    const email = (process.env.SEED_EMAIL || "demo@auraflow.local").trim().toLowerCase(); // like signup, so nobody can register it again in other letters
     const u = await db.addUser({ id: "u_" + crypto.randomBytes(6).toString("hex"), email, name: "Owner", passHash: hashPassword(process.env.SEED_PASSWORD || "demo1234"), createdAt: Date.now() });
+    rememberInstallOwner(u.id);
     let wss = await db.workspaces();
     if (!wss.length) { await db.addWorkspace({ id: "w_" + crypto.randomBytes(5).toString("hex"), name: "My Studio", plan: "Starter", members: 0 }); wss = await db.workspaces(); }
     for (const w of wss) await db.setMember(u.id, w.id, "Owner");
