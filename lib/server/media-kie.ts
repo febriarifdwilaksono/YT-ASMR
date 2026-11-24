@@ -19,7 +19,6 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
   const reuse = (file: string) => { log(`resume    ↻ reusing ${path.basename(file)} (no new API call)`); return file; };
   const pick = (m: Modality) => { const k = sel[m] ?? DEFAULT_SELECTION[m]; const x = modelByKey(RETIRED_MODELS[k] ?? k); if (!x) throw new Error(`Unknown kie model for ${m}`); return x; };
   const charge = (m: ReturnType<typeof pick>, seconds?: number) => { const c = unitCostUsd(m, prices[m.key], seconds); if (c != null) cost(c); };
-  const ownKeys = new Map<number, { file: string; url: string }>(); // uploaded again on every run: kie keeps files only 24 h
   return {
     describe: () => `${pick("image").name} + ${pick("video").name} + ${pick("sound").name} (kie.ai)`,
     async keyframe(prompt: string, i: number, dir: string) {
@@ -49,13 +48,9 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
     },
     /** The user's own picture as keyframe: no image model is called. Cropped to 16:9, at most 1920x1080 (kie allows 10 MB). */
     async ownKeyframe(image: string, i: number, dir: string) {
-      const known = ownKeys.get(i);
-      if (known) return known;
       const file = path.join(dir, `ownkey_${i}.jpg`);
       await ffmpeg(["-i", image, "-frames:v", "1", "-vf", "scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,format=yuvj420p", "-q:v", "2", file]);
-      const r = { file, url: await uploadToKie(key, file) };
-      ownKeys.set(i, r);
-      return r;
+      return { file, url: await uploadToKie(key, file) }; // uploaded on every run: kie keeps files only 24 h
     },
     /** Thumbnail base picture with the dedicated thumbnail model (Settings → AI Models). */
     async thumbnail(prompt: string, out: string) {
@@ -68,13 +63,12 @@ export function kieMedia(key: string, sel: KieSelection = {}, prices: Record<str
       await download(url, out); sl?.set(undefined);
       return out;
     },
-    /** `variant` "b" = Klip B: a second take of the same scene from the same keyframe. */
-    async clip(motion: string, keyUrl: string, i: number, dir: string, variant: "" | "b" = "") {
-      const out = path.join(dir, `clip_${i}${variant}.mp4`);
+    async clip(motion: string, keyUrl: string, i: number, dir: string) {
+      const out = path.join(dir, `clip_${i}.mp4`);
       if (have(out)) return reuse(out);
       const run = async (m: ReturnType<typeof pick>) => {
         // the slot carries the model key: a task of another model is never polled as if it were this one
-        const sl = slot(`clip_${i}${variant}_${m.key}`);
+        const sl = slot(`clip_${i}_${m.key}`);
         const [url] = await runTask(key, m, m.input({ prompt: motion, imageUrl: keyUrl, seconds: m.clipSeconds ?? 5 }), log, 30, sl, () => charge(m, m.clipSeconds ?? 5));
         await download(url, out); sl?.set(undefined);
         return out;

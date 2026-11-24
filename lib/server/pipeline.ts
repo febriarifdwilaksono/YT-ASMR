@@ -3,7 +3,7 @@ import path from "path";
 import os from "os";
 import { db, type Job } from "./db";
 import { direct } from "./director";
-import { makeKeyframe, makeClip, makeSfx, makeWhisper, stillToLoop, seamlessLoop, masterBlock, ffmpeg } from "./media";
+import { makeKeyframe, makeClip, makeSfx, makeWhisper, stillToLoop, seamlessLoop, ffmpeg } from "./media";
 import { composeThumbnail, hookLines, subLine, bestFrame } from "./thumbnail";
 import { fetchLogo } from "./brand";
 import { kieMedia } from "./media-kie";
@@ -190,7 +190,6 @@ async function execute(job: Job) {
     else log(`visuals   → ${kie ? kie.describe() : s.falKey ? s.imageModel + " + " + s.videoModel : "offline stand-in clips (no kie.ai / fal.ai key)"}`);
     // AI video off: scenes without their own upload reuse the uploaded videos in turn (one video can cover the whole length)
     const vids = Object.keys(man.scenes || {}).sort((a, b) => Number(a) - Number(b)).map((k) => man.scenes![k]).filter((id) => kindOf(id) === "video");
-    const takesB = new Map<number, string>(); // Klip B per AI scene
     const stills = new Set<number>(); // already seamless (local camera motion)
     for (const [i, sc] of bp.visual_scenes.entries()) {
       checkStop();
@@ -198,11 +197,9 @@ async function execute(job: Job) {
       const up = man.scenes?.[i] ?? (job.options.visual === "upload" && vids.length ? vids[i % vids.length] : undefined);
       // your own image + AI video: the image API is skipped, the image-to-video model animates your picture
       const ownImage = !!(kie && up && kindOf(up) === "image" && !stillScene(i) && job.options.visual !== "upload");
-      const motion = ownImage ? ownImageMotion(sc.video_motion_prompt) : sc.video_motion_prompt;
-      const keyOf = () => (ownImage ? kie!.ownKeyframe(mine(up!), i, dir) : kie!.keyframe(sc.image_prompt_flux, i, dir));
       if (ownImage) {
         if (have(clipFile)) clips.push(reuse(`clip_${i}.mp4`, clipFile));
-        else { log(`manual    ✓ scene ${i + 1}: your image is the keyframe (no image API)`); clips.push(await kie!.clip(motion, (await keyOf()).url, i, dir)); }
+        else { log(`manual    ✓ scene ${i + 1}: your image is the keyframe (no image API)`); const key = await kie!.ownKeyframe(mine(up!), i, dir); clips.push(await kie!.clip(ownImageMotion(sc.video_motion_prompt), key.url, i, dir)); }
       }
       else if (up && kindOf(up) === "video") { clips.push(mine(up)); log(`manual    ✓ scene ${i + 1}: your video${man.scenes?.[i] ? "" : " (reused)"}`); }
       else if (up) {
@@ -226,30 +223,12 @@ async function execute(job: Job) {
         clips.push(await makeClip(sc.video_motion_prompt, key, i, dir, s.falKey, s.videoModel, log));
         job.cost += s.falKey ? 0.06 + 0.45 : 0;
       }
-      // Klip B: a second take from the same keyframe, alternated with Klip A so the loop is harder to notice
-      if (kie && (!up || ownImage) && !stillScene(i) && job.options.visual !== "upload" && !have(path.join(dir, `block_${i}.mp4`))) {
-        checkStop();
-        try {
-          const bFile = path.join(dir, `clip_${i}b.mp4`);
-          const key = have(bFile) ? null : await keyOf();
-          takesB.set(i, key ? await kie.clip(`${motion} Alternate take: the same scene and natural motions with different timing and rhythm, a slight gentle swell halfway, then calm again.`, key.url, i, dir, "b") : reuse(`clip_${i}b.mp4`, bFile));
-        } catch (e) {
-          if ((e as { kind?: string }).kind !== "failed") throw e; // no credits, network, stop: Resume continues here
-          log(`visuals   ⚠ scene ${i + 1}: Klip B failed on kie.ai (not charged), using Klip A only`);
-        }
-      }
       prog(cur)(((i + 1) / bp.visual_scenes.length) * 100);
       log(`visuals   ✓ scene ${i + 1} clip ready`);
     }
     // Seamless loops: crossfade each short clip's end into its start so hours of repetition show no jump
     for (const [i, c] of clips.entries()) {
       if (stills.has(i)) continue;
-      const block = path.join(dir, `block_${i}.mp4`), b = takesB.get(i);
-      if (b && !have(block)) {
-        const m = await masterBlock([c, b], block, Math.min(60, (bp.visual_scenes[i].duration_minutes * secPerMin) / 4));
-        log(`loop      ✓ scene ${i + 1}: master block ${m.seconds.toFixed(1)}s from Klip A + B${"order" in m ? ` (${m.order})` : ""}, repeated by stream copy`);
-      }
-      if (have(block)) { clips[i] = block; continue; }
       const loopFile = path.join(dir, `loop_${i}.mp4`);
       if (!have(loopFile)) {
         const r = await seamlessLoop(c, loopFile);

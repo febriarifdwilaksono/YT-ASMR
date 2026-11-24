@@ -13,23 +13,23 @@ const pid = Number(process.argv[2]), port = Number(process.argv[3]) || 3000;
 const STATE = path.join("data", "update.json"), LOG = path.join("data", "update.log");
 const GENERATED = ["tsconfig.json", "next-env.d.ts", "package-lock.json"]; // rewritten by next/npm, safe to restore
 const win = process.platform === "win32";
-const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+const env = { ...process.env, GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", NO_COLOR: "1", FORCE_COLOR: "0" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (m) => fs.appendFileSync(LOG, `[${new Date().toISOString()}] ${m}\n`);
 const state = (s) => { fs.writeFileSync(STATE + ".tmp", JSON.stringify({ runner: process.pid, at: Date.now(), ...s })); fs.renameSync(STATE + ".tmp", STATE); log(`${s.state} ${s.step || ""} ${s.error || ""}`); };
 const step = (s) => state({ state: "running", step: s });
 
-function sh(cmd, args, extra = {}) {
+function sh(cmd, args, extra = {}, what = `${path.basename(cmd)} ${args[0]}`) {
   log(`> ${cmd} ${args.join(" ")}`);
   const r = spawnSync(cmd, args, { encoding: "utf8", env: { ...env, ...extra }, windowsHide: true, maxBuffer: 64e6 });
-  const out = (r.stdout || "") + (r.stderr || "") + (r.error ? String(r.error) : "");
+  const out = ((r.stdout || "") + (r.stderr || "") + (r.error ? String(r.error) : "")).replace(/\x1b\[[0-9;]*m/g, "");
   log(out.slice(-4000));
-  if (r.status !== 0) throw new Error(`${cmd} ${args[0]} failed: ${out.trim().split("\n").slice(-3).join(" ").slice(0, 300)}`);
+  if (r.status !== 0) throw new Error(`${what} failed (details in data/update.log)`);
   return (r.stdout || "").trim();
 }
 const git = (...a) => sh("git", a);
 const npmCi = () => (win ? sh("cmd", ["/d", "/c", "npm ci --include=dev --no-audit --no-fund"]) : sh("npm", ["ci", "--include=dev", "--no-audit", "--no-fund"]));
-const build = () => { fs.rmSync(".next-new", { recursive: true, force: true }); sh(process.execPath, ["node_modules/next/dist/bin/next", "build"], { NEXT_DIST_DIR: ".next-new" }); restoreGenerated(); };
+const build = () => { fs.rmSync(".next-new", { recursive: true, force: true }); sh(process.execPath, ["node_modules/next/dist/bin/next", "build"], { NEXT_DIST_DIR: ".next-new" }, "building the new version"); restoreGenerated(); };
 const restoreGenerated = () => { for (const f of GENERATED) { try { git("checkout", "--", f); } catch { /* not tracked */ } } };
 const listening = () => new Promise((res) => { const s = net.connect({ port, host: "127.0.0.1" }); s.on("connect", () => { s.destroy(); res(true); }); s.on("error", () => res(false)); });
 
