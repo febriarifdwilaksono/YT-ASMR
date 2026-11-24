@@ -10,6 +10,7 @@ import { Queue, Growth, Settings } from "@/components/Others";
 import { type Channel } from "@/lib/data";
 import type { Insight } from "@/components/Insights";
 import { NotificationBell } from "@/components/Notifications";
+import { UpdateBanner } from "@/components/AppUpdate";
 import { UsageWidget } from "@/components/Billing";
 
 type WS = { id: string; name: string; plan: string; members: number; role: string };
@@ -182,6 +183,7 @@ export default function App() {
           </div>
         </header>
 
+        <UpdateBanner />
         <div className="flex-1 overflow-y-auto">
           <div className="mx-auto max-w-[1400px] p-4 md:p-6">
             {empty ? (

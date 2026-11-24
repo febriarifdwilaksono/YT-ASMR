@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, post, uploadUrl } from "@/lib/api";
 import { Picker } from "./ManualAssets";
+import { UpdatePanel } from "./AppUpdate";
 import { Eye, Pencil, Send, Trash2, RotateCcw, Activity, Link2, KeyRound, CheckCircle2, Loader2, Youtube, Users, ShieldCheck, Clock, Image as ImageIcon, Type, TrendingUp, Flame, Ban } from "lucide-react";
 import { Card, CardHead, Badge, Bar, Seg, Toggle, statusTone } from "./ui";
 import { type Channel } from "@/lib/data";
@@ -317,6 +318,7 @@ export function Settings({ channels, channel, role, initialTab, autoPlan }: { ch
       {tab === "API Keys" && (!isOwner ? <Card className="p-8 text-center text-sm text-white/50">Only workspace Owners can view or change API keys.</Card> : (
         <Card>
           <StorageStatus />
+          <UpdatePanel />
           <DiskUsage />
           <div className="flex items-center justify-between gap-4 border-b border-white/5 p-5">
             <div><p className="text-sm font-medium text-white">Preview mode</p><p className="text-xs text-white/45">Renders a ~30s 720p test video (minutes → seconds) and skips the YouTube upload. Turn off for real 1–2 hour renders.</p></div>

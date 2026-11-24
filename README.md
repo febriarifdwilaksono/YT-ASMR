@@ -76,7 +76,7 @@ cd AuraFlow-ASMR
 ### 2.2 Instal dependensi
 
 ```powershell
-npm install
+npm ci
 ```
 
 ### 2.3 Buat file `.env`
@@ -184,7 +184,8 @@ Di **Studio**, tulis konsep atau klik **Generate new concept**, atur durasi dan 
 
 | Tugas | Cara |
 |---|---|
-| Update kode | Jalankan `git pull`, `npm install`, `npm run build`, lalu `npm start`. Jangan restart saat ada video yang sedang dirender: tunggu sampai tidak ada video yang antre atau dirender. |
+| Update aplikasi | Saat ada versi baru, bar **Update available** muncul di atas aplikasi. Klik **Update now**: aplikasi mengunduh, build, menunggu sampai tidak ada video yang antre atau dirender, lalu restart sendiri. Kalau gagal, versi lama dijalankan lagi. Cek manual: **API & Settings → API Keys → App version**. Syarat: diinstal dengan `git clone`, dijalankan di `http://localhost`, dan login memakai akun `SEED_EMAIL`. Repo privat: komputer harus pernah login GitHub (jalankan `git pull` sekali). |
+| Update manual | `git pull`, `npm ci`, `npm run build`, lalu `npm start`, saat tidak ada video yang antre atau dirender. |
 | Ruang disk | **API & Settings → API Keys → Disk space**: hapus video lokal yang sudah ada di YouTube, cache, dan upload yang tidak terpakai. |
 | Backup | Salin folder `data/` dan file `.env` ke tempat aman. |
 | Tes | `npm test` (vitest) dan `npm run typecheck` (TypeScript). |
